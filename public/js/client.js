@@ -183,7 +183,9 @@
     }
     snapTime = now;
     App.snapElapsed = 0;
-    App.visOa = d.oa || 0;
+
+    var targetOa = d.oa || 0;
+    if (Math.abs(targetOa - App.visOa) > 0.45) App.visOa = targetOa;
 
     if (d.lb) App.lb = d.lb;
     if (d.code && App.urlRoom !== d.code) {
@@ -246,7 +248,6 @@
       if (window.SoundFX) SoundFX.kill(evType === 4);
     });
 
-    // Mise à jour cibles d'interpolation des joueurs
     if (App.vis.length > d.p.length) App.vis.length = d.p.length;
     d.p.forEach(function (p, i) {
       if (lastHp[i] !== undefined && p[2] < lastHp[i]) {
@@ -276,7 +277,6 @@
       }
     });
 
-    // Mise à jour cibles d'interpolation des ennemis par ID
     var nextVisE = {};
     var nextEHp = {};
     d.E.forEach(function (e, idx) {
@@ -302,7 +302,6 @@
     UI.updateFromState(App, d);
   }
 
-  // --- Contrôles clavier personnalisables ---
   var keys = {}, ptr = null, lastIn = "", idle = 0;
   var pickMap = { Digit1: 0, Numpad1: 0, "1": 0, "&": 0, Digit2: 1, Numpad2: 1, "2": 1, "é": 1, Digit3: 2, Numpad3: 2, "3": 2, '"': 2 };
 
@@ -354,7 +353,6 @@
     keys[e.key] = 0;
   });
 
-  // --- Joystick virtuel mobile (multi-touch) ---
   var joyZone = document.getElementById("joyZone");
   var joyKnob = document.getElementById("joyKnob");
   var joyVec = { x: 0, y: 0 }, joyTouchId = null;
@@ -447,7 +445,6 @@
     if (k !== lastIn || ++idle > 10) { lastIn = k; idle = 0; App.send({ t: "in", x: dx, y: dy }); }
   }, 33);
 
-  // --- Boucle de rendu haute fréquence (60/144 FPS) ---
   var lastFrame = performance.now();
   function loop(now) {
     var dt = Math.min(0.05, (now - lastFrame) / 1000);
@@ -501,7 +498,6 @@
     requestAnimationFrame(loop);
   }
 
-  // --- Chargement initial ---
   var meUrl = "/api/auth/me?code=" + encodeURIComponent(savedRjCode) + "&rj=" + encodeURIComponent(savedRjKey);
   Promise.all([
     fetch("/api/data").then(function (r) { return r.json(); }),

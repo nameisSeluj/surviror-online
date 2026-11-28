@@ -15,6 +15,7 @@ window.UI = (function () {
   var listeningAction = null;
   var rightStatsBox = null;
   var rightChatBox = null;
+  var hudsVisible = false;
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -38,11 +39,27 @@ window.UI = (function () {
     for (var i = 0; i < list.length; i++) protectInput(list[i]);
   }
 
-  // Ajuste la mise en page pour occuper toute la largeur sans jamais aplatir le ratio 800:560
-  function syncViewportLayout(sideHudsActive) {
+  // Calcule la taille exacte au ratio 800:560 pour occuper toute la largeur sans jamais aplatir
+  function syncViewportLayout() {
     if (!canvasEl) return;
+    var hudW = window.innerWidth < 1280 ? 205 : 225;
+    var isFixed = hudsVisible && leftHud && window.getComputedStyle(leftHud).position === "fixed";
+
+    if (hudsVisible) {
+      [leftHud, rightHud].forEach(function (el) {
+        if (!el) return;
+        el.style.width = hudW + "px";
+        el.style.maxWidth = hudW + "px";
+        el.style.minWidth = hudW + "px";
+        el.style.flex = "0 0 " + hudW + "px";
+        el.style.maxHeight = "calc(100vh - 12px)";
+        el.style.overflowY = "auto";
+        el.style.boxSizing = "border-box";
+      });
+    }
+
     var parent = canvasEl.parentElement;
-    if (parent && parent !== document.body) {
+    if (parent && parent !== document.body && !isFixed) {
       parent.style.width = "100vw";
       parent.style.maxWidth = "100vw";
       parent.style.height = "100vh";
@@ -50,37 +67,33 @@ window.UI = (function () {
       parent.style.display = "flex";
       parent.style.alignItems = "center";
       parent.style.justifyContent = "center";
-      parent.style.gap = sideHudsActive ? "10px" : "0px";
-      parent.style.padding = "8px";
+      parent.style.gap = hudsVisible ? "8px" : "0px";
+      parent.style.padding = "6px";
       parent.style.overflow = "hidden";
     }
-    canvasEl.style.flex = "1 1 auto";
-    canvasEl.style.minWidth = "0";
-    canvasEl.style.width = "100%";
-    canvasEl.style.height = "auto";
-    canvasEl.style.maxWidth = "100%";
-    canvasEl.style.maxHeight = "calc(100vh - 16px)";
-    canvasEl.style.aspectRatio = "800 / 560";
-    canvasEl.style.objectFit = "contain";
+
+    var availW = hudsVisible ? Math.max(320, window.innerWidth - (hudW * 2) - 28) : (window.innerWidth - 12);
+    var availH = window.innerHeight - 12;
+    var targetW = Math.min(availW, availH * (800 / 560));
+    var targetH = targetW * (560 / 800);
+
+    canvasEl.style.flex = "0 0 auto";
+    canvasEl.style.alignSelf = "center";
+    canvasEl.style.width = Math.round(targetW) + "px";
+    canvasEl.style.height = Math.round(targetH) + "px";
+    canvasEl.style.maxWidth = "none";
+    canvasEl.style.maxHeight = "none";
+    canvasEl.style.margin = isFixed ? "auto" : "0";
   }
 
+  window.addEventListener("resize", syncViewportLayout);
+
   function setSideHudsVisible(show) {
+    hudsVisible = Boolean(show);
     if (show) {
       leftHud.classList.add("active");
       rightHud.classList.add("active");
-      leftHud.style.flex = "0 0 245px";
-      leftHud.style.width = "245px";
-      leftHud.style.maxWidth = "245px";
-      leftHud.style.maxHeight = "calc(100vh - 16px)";
-      leftHud.style.overflowY = "auto";
-
-      rightHud.style.flex = "0 0 245px";
-      rightHud.style.width = "245px";
-      rightHud.style.maxWidth = "245px";
-      rightHud.style.maxHeight = "calc(100vh - 16px)";
-      rightHud.style.overflowY = "auto";
-
-      syncViewportLayout(true);
+      syncViewportLayout();
       ensureRightHudContainers();
     } else {
       leftHud.classList.remove("active");
@@ -89,7 +102,7 @@ window.UI = (function () {
       rightHud.innerHTML = "";
       rightStatsBox = null;
       rightChatBox = null;
-      syncViewportLayout(false);
+      syncViewportLayout();
     }
   }
 
@@ -255,7 +268,6 @@ window.UI = (function () {
     return { total: total, items: items };
   }
 
-  // --- Écran d'accueil ---
   function showHome(App, errMsg) {
     clearKeys();
     if (window.SoundFX) SoundFX.setCombatState(false, false);
@@ -381,7 +393,6 @@ window.UI = (function () {
     document.getElementById("btnSettings").onclick = function () { showSettings(); };
   }
 
-  // --- Salon d'attente ---
   function showLobby(App, d) {
     pauseKey = "";
     setSideHudsVisible(false);
@@ -500,7 +511,6 @@ window.UI = (function () {
     document.getElementById("btnLeave").onclick = function () { App.leaveRoom(); };
   }
 
-  // --- HUD gauche ---
   function renderLeftHud(App, d) {
     var themes = (App.ency && App.ency.themes) || [];
     var ranks = (App.ency && App.ency.ranks) || [];
@@ -605,7 +615,6 @@ window.UI = (function () {
     }
   }
 
-  // --- HUD droite ---
   function renderRightHud(d) {
     var st = d.stMe;
     if (!st) return;
@@ -784,16 +793,13 @@ window.UI = (function () {
     if (d.st === "lobby") { showLobby(App, d); return; }
     if (d.st === "win" || d.st === "over") { showEndScreen(App, d); return; }
 
-    // Dès que la partie est lancée, on réinitialise lobbyKey et endKey
     lobbyKey = "";
     endKey = "";
 
     if (window.SoundFX) SoundFX.setCombatState(true, Boolean(d.bn));
     setSideHudsVisible(true);
 
-    // Pause manuelle uniquement (d.mpz), sans masquer les cartes d'amélioration (d.pz)
-    var isManualPause = Boolean(d.mpz);
-    if (isManualPause) {
+    if (d.mpz) {
       var nextPauseKey = "1|" + (d.pby !== undefined ? d.pby : -1);
       if (nextPauseKey !== pauseKey || ov.style.display !== "flex") {
         pauseKey = nextPauseKey;
@@ -816,10 +822,8 @@ window.UI = (function () {
       }
     } else {
       pauseKey = "";
-      if (ov.style.display !== "none") {
-        ov.style.display = "none";
-        ov.innerHTML = "";
-      }
+      ov.style.display = "none";
+      if (ov.innerHTML !== "") ov.innerHTML = "";
     }
 
     renderLeftHud(App, d);
@@ -1059,7 +1063,7 @@ window.UI = (function () {
     document.getElementById("mClose").onclick = closeModals;
   }
 
-  // --- Encyclopédie complète (6 onglets) ---
+  // --- Encyclopédie complète ---
   function showEncyclopedia(App, tab) {
     var active = tab || "classes";
     var e = App.ency || {};
@@ -1069,7 +1073,7 @@ window.UI = (function () {
       ["combos", "Combos (" + ((e.combos || []).length + (e.super_combos || []).length) + ")"],
       ["enemies", "Bestiaire (" + ((e.enemies || []).length + (e.bosses || []).length) + ")"],
       ["waves", "Vagues (1–50)"],
-      ["themes", "Zones & Ranked"]
+      ["themes", "Zones, Coop & Ranked"]
     ];
     var tabsHtml = '<div class="tabs-bar">' + tabs.map(function (t) {
       return '<button type="button" data-tab="' + t[0] + '" class="' + (active === t[0] ? "act" : "") + '">' + t[1] + "</button>";
@@ -1082,7 +1086,8 @@ window.UI = (function () {
         return '<div class="e-card">' +
           '<b><img class="p-ava" src="' + Sprites.getSkinDataUrl(cid, 0) + '" alt="">' + esc(c.name) + "</b>" +
           '<span style="color:var(--gold);font-weight:700">' + esc(c.passive || "") + "</span>" +
-          "<em>" + esc(c.bonus) + "</em>" +
+          "<span>" + esc(c.bonus || "") + "</span>" +
+          (c.desc ? "<em>" + esc(c.desc) + "</em>" : "") +
         "</div>";
       }).join("") + "</div>";
     } else if (active === "upgrades") {
@@ -1097,26 +1102,33 @@ window.UI = (function () {
       body = rarBar + '<div class="ency-grid">' + (e.upgrades || []).map(function (u, idx) {
         var uid = u.id !== undefined ? u.id : idx;
         var ico = (Sprites.UP_IMGS && Sprites.UP_IMGS[uid]) ? '<img class="p-ava" src="' + Sprites.UP_IMGS[uid] + '" alt="">' : "";
-        return '<div class="e-card"><b>' + ico + esc(u.short || u.name) + "</b><span>" + esc(u.desc) + "</span></div>";
+        var maxTxt = u.max ? ' <small style="color:var(--muted)">(Max ×' + u.max + ")</small>" : "";
+        return '<div class="e-card"><b>' + ico + esc(u.name || u.short) + maxTxt + "</b><span>" + esc(u.desc || "") + "</span></div>";
       }).join("") + "</div>";
     } else if (active === "combos") {
       body = '<div class="ency-grid">' +
         (e.combos || []).map(function (c) {
-          return '<div class="e-card"><b>★ ' + esc(c.name) + "</b><span>Recette : <b>" + esc((c.req || []).join(" + ")) + "</b></span><em>" + esc(c.desc) + "</em></div>";
+          return '<div class="e-card"><b>★ ' + esc(c.name) + "</b><span>Recette : <b>" + esc((c.req || []).join(" + ")) + "</b></span><em>" + esc(c.desc || "") + "</em></div>";
         }).join("") +
         (e.super_combos || []).map(function (s) {
-          return '<div class="e-card sup"><b>✦ ' + esc(s.name) + "</b><span>Fusion ultime : <b>" + esc((s.req || []).join(" + ")) + "</b></span><em>" + esc(s.desc) + "</em></div>";
+          return '<div class="e-card sup"><b>✦ ' + esc(s.name) + "</b><span>Fusion ultime : <b>" + esc((s.req || []).join(" + ")) + "</b></span><em>" + esc(s.desc || "") + "</em></div>";
         }).join("") +
       "</div>";
     } else if (active === "enemies") {
       body = '<div class="ency-grid">' +
         (e.bosses || []).map(function (b, idx) {
           var col = (Sprites.BOSS_COLS && Sprites.BOSS_COLS[idx]) || "#d94e4e";
-          return '<div class="e-card sup" style="border-color:' + col + '"><b style="color:' + col + '">BOSS · ' + esc(b.name) + " (" + esc(b.wave || "") + ")</b><span>" + esc(b.role || "") + "</span></div>";
+          var statsTxt = b.hp ? (" · PV base : " + b.hp) : "";
+          return '<div class="e-card sup" style="border-color:' + col + '"><b style="color:' + col + '">BOSS · ' + esc(b.name) + " (" + esc(b.wave || "") + statsTxt + ")</b><span>" + esc(b.role || b.desc || "") + "</span></div>";
         }).join("") +
         (e.enemies || []).map(function (m, idx) {
           var col = (Sprites.EC && Sprites.EC[idx]) || "var(--text)";
-          return '<div class="e-card"><b style="color:' + col + '">' + esc(m.name) + " (Vague " + m.waveMin + "+)</b><span>" + esc(m.role || "") + "</span></div>";
+          var meta = [];
+          if (m.hp) meta.push("PV " + m.hp);
+          if (m.dmg) meta.push("Dég. " + m.dmg);
+          if (m.xp) meta.push("XP " + m.xp);
+          var metaStr = meta.length ? (" · " + meta.join(" | ")) : "";
+          return '<div class="e-card"><b style="color:' + col + '">' + esc(m.name) + " (Vague " + (m.waveMin || 1) + "+" + metaStr + ")</b><span>" + esc(m.role || m.desc || "") + "</span></div>";
         }).join("") +
       "</div>";
     } else if (active === "waves") {
@@ -1148,7 +1160,12 @@ window.UI = (function () {
         return '<span class="rank-pill" style="border:1px solid ' + rk.col + ';color:' + rk.col + ';padding:3px 9px;border-radius:4px;font-size:.72rem">' +
           esc(rk.name) + " (" + (rk.minElo || 0) + "+ Elo)</span>";
       }).join("");
-      body = '<div class="hud-title"><span>Modes de difficulté</span></div><div class="ency-grid" style="margin-bottom:8px">' + diffCards + "</div>" +
+      var coopCards =
+        '<div class="e-card"><b>Lien d’escouade (&lt; 205 px)</b><span>Lien actif : +10 % dégâts, +12 % cadence, +5 % armure. Lien complet (tous reliés) : +25 % dégâts, +22 % cadence, +12 % armure, +8 % vitesse.</span></div>' +
+        '<div class="e-card"><b>Réanimation &amp; Boss</b><span>Reste dans le cercle d’un allié à terre (2,2 s) pour le relever à 65 % PV. Vaincre un boss offre +1 niveau et +1 relance à toute l’escouade.</span></div>';
+
+      body = '<div class="hud-title"><span>Synergies Coopératives</span></div><div class="ency-grid" style="margin-bottom:8px">' + coopCards + "</div>" +
+        '<div class="hud-title"><span>Modes de difficulté</span></div><div class="ency-grid" style="margin-bottom:8px">' + diffCards + "</div>" +
         '<div class="hud-title"><span>Zones de l’arène</span></div><div class="ency-grid" style="margin-bottom:8px">' + themeCards + "</div>" +
         '<div class="hud-title"><span>Paliers Classé (Ranked)</span></div><div style="display:flex;flex-wrap:wrap;gap:6px">' + rankCards + "</div>";
     }
@@ -1181,6 +1198,8 @@ window.UI = (function () {
     "</div>";
     document.getElementById("mClose").onclick = closeModals;
   }
+
+  syncViewportLayout();
 
   return {
     clearKeys: clearKeys,

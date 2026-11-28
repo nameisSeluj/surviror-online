@@ -197,7 +197,7 @@ window.Render = (function () {
       ctx.canvas.height = H * dpr;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    
+
     var S = App.S;
     var themes = (App.ency && App.ency.themes) || [];
     var thIdx = S ? (S.th || 0) : 0;
@@ -244,7 +244,6 @@ window.Render = (function () {
         drawEnemy(ctx, e, ex, ey, hit, ang, tt, S.pz);
       });
 
-      // Projectiles joueurs extrapolés en temps réel
       S.B.forEach(function (b) {
         var bx = b[0] + b[2] * snapDt;
         var by = b[1] + b[3] * snapDt;
@@ -254,7 +253,6 @@ window.Render = (function () {
         ctx.beginPath(); ctx.moveTo(bx - b[2] * 0.034, by - b[3] * 0.034); ctx.lineTo(bx, by); ctx.stroke();
       });
 
-      // Projectiles ennemis extrapolés en temps réel
       var pulse = 1 + Math.sin(tt * 16) * 0.14;
       S.X.forEach(function (xb) {
         var xx = xb[0] + (xb[2] || 0) * snapDt;
@@ -305,7 +303,6 @@ window.Render = (function () {
     }
     ctx.restore();
 
-    // HUD supérieur minimaliste
     if (S && S.st !== "lobby") {
       ctx.fillStyle = "#120d0a"; ctx.fillRect(0, 0, W, 8);
       ctx.fillStyle = "#3fa796"; ctx.fillRect(0, 0, W * Math.min(1, S.xp / S.nd), 7);

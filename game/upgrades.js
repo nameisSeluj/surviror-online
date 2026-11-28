@@ -64,11 +64,10 @@ function rerollUpgrades(player, lvl) {
 }
 
 function applyUpgrade(room, player, choice) {
-  const uIdx = Array.isArray(choice) ? choice[0] : (choice && choice.id);
-  if (typeof uIdx === "number" && uIdx >= 0) {
-    if (!Array.isArray(p.inv)) p.inv = [];
-    p.inv[uIdx] = (Number(p.inv[uIdx]) || 0) + 1;
-  }
+  const _chosen = arguments[2];
+  const _uIdx = Array.isArray(_chosen) ? _chosen[0] : (_chosen && _chosen.id);
+  const _prevCnt = (typeof _uIdx === "number" && Array.isArray(p.inv)) ? (p.inv[_uIdx] || 0) : -1;
+  const uIdx = choice[0];
   const rarIdx = choice[4] || 0;
   const rar = RARITIES[rarIdx] || RARITIES[0];
   const up = UPGRADES[uIdx];
@@ -98,6 +97,12 @@ function applyUpgrade(room, player, choice) {
       room.ev.push([player.x, player.y, 6, player.i]);
     }
   }
+  if (typeof _uIdx === "number" && _uIdx >= 0) {
+  if (!Array.isArray(p.inv)) p.inv = [];
+  if ((p.inv[_uIdx] || 0) === _prevCnt) {
+    p.inv[_uIdx] = _prevCnt + 1;
+  }
+}
 }
 
 module.exports = { offerUpgrades, rerollUpgrades, applyUpgrade };
