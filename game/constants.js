@@ -301,6 +301,26 @@ const COMBOS = [
     id: 7, name: "Essaim mortel", req: [15, 14],
     desc: "+2 drones et explosions de cadavres +65 %",
     apply: s => { s.drone += 2; s.corpseExp += 0.65; }
+  },
+  {
+    id: 8, name: "Faucheur vampirique", req: [5, 9],
+    desc: "+6 % vol de vie, +15 % crit et +0,55× dégâts critiques",
+    apply: s => { s.lifesteal += 0.06; s.crit = Math.min(0.95, s.crit + 0.15); s.critMult += 0.55; }
+  },
+  {
+    id: 9, name: "Éclair cinétique", req: [4, 16],
+    desc: "+20 % vitesse, -25 % recharge esquive et +80 px portée aimant",
+    apply: s => { s.speed *= 1.20; s.dashCd *= 0.75; s.magnet += 80; }
+  },
+  {
+    id: 10, name: "Bastion immortel", req: [13, 6],
+    desc: "+4,0 PV/s régénération et +75 PV max",
+    apply: s => { s.regen += 4.0; s.maxHp += 75; s.hp += 75; }
+  },
+  {
+    id: 11, name: "Artillerie orbitale", req: [15, 2],
+    desc: "+2 drones autonomes et +1 projectile par tir",
+    apply: s => { s.drone += 2; s.multi += 1; }
   }
 ];
 
@@ -330,6 +350,16 @@ const SUPER_COMBOS = [
     id: 3, name: "Déluge arcanique", req: [0, 4],
     desc: "+3 projectiles, +3 perforation et +30 % cadence",
     apply: s => { s.multi += 3; s.pierce += 3; s.rate *= 1.30; }
+  },
+  {
+    id: 4, name: "Avatar éternel", req: [8, 10],
+    desc: "+8 % vol de vie, +5,0 PV/s régénération et +120 PV max",
+    apply: s => { s.lifesteal += 0.08; s.regen += 5.0; s.maxHp += 120; s.hp += 120; }
+  },
+  {
+    id: 5, name: "Tempête cybernétique", req: [9, 11],
+    desc: "+2 drones, +25 % vitesse et +25 % cadence",
+    apply: s => { s.drone += 2; s.speed *= 1.25; s.rate *= 1.25; }
   }
 ];
 

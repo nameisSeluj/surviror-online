@@ -754,7 +754,7 @@ wss.on("connection", ws => {
       targetPlayer.ws = ws;
       targetPlayer.disconnected = false;
       targetPlayer.disconnectTime = 0;
-      targetPlayer.inv = Math.max(targetPlayer.inv, 2.5);
+      targetPlayer.invT = Math.max(targetPlayer.invT, 2.5);
       curRoom = targetRoom;
       curPlayer = targetPlayer;
 
@@ -856,7 +856,7 @@ wss.on("connection", ws => {
       if (curPlayer.dc <= 0 && !curPlayer.down) {
         curPlayer.dsh = 0.16;
         curPlayer.dc = 1.6 * curPlayer.S.dashCd;
-        curPlayer.inv = Math.max(curPlayer.inv, 0.24);
+        curPlayer.invT = Math.max(curPlayer.invT, 0.24);
         curRoom.ev.push([Math.round(curPlayer.x), Math.round(curPlayer.y), 13, curPlayer.i]);
       }
     } else if (msg.t === "reroll" && curRoom.st === "play" && curPlayer.ch) {
@@ -868,7 +868,7 @@ wss.on("connection", ws => {
       const choice = curPlayer.ch[slot];
       if (!choice) return;
       applyUpgrade(curRoom, curPlayer, choice);
-      curPlayer.inv = Math.max(curPlayer.inv, 0.6);
+      curPlayer.invT = Math.max(curPlayer.invT, 0.6);
       curPlayer.pend = Math.max(0, curPlayer.pend - 1);
       if (curPlayer.pend > 0) offerUpgrades(curPlayer, curRoom.lvl);
       else {

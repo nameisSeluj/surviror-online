@@ -18,22 +18,19 @@ function rollRarity(lvl) {
 }
 
 function getUpgradeHint(player, uIdx) {
-  const inv = player.upgInv || {};
-  const combos = player.combos || {};
-  const superCombos = player.superCombos || {};
   let fallbackHint = null;
 
   for (const cmb of COMBOS) {
     if (!cmb.req.includes(uIdx)) continue;
     const other = cmb.req[0] === uIdx ? cmb.req[1] : cmb.req[0];
 
-    if ((inv[other] || 0) > 0) {
-      const nextLvl = (combos[cmb.id] || 0) + 1;
+    if ((player.inv[other] || 0) > 0) {
+      const nextLvl = (player.combos[cmb.id] || 0) + 1;
 
       for (const sup of SUPER_COMBOS) {
-        if (sup.req.includes(cmb.id) && !superCombos[sup.id]) {
+        if (sup.req.includes(cmb.id) && !player.superCombos[sup.id]) {
           const otherCmb = sup.req[0] === cmb.id ? sup.req[1] : sup.req[0];
-          if ((combos[otherCmb] || 0) >= 1) {
+          if ((player.combos[otherCmb] || 0) >= 1) {
             return { type: "sup", txt: `FUSION : ${sup.name}` };
           }
         }
@@ -51,14 +48,13 @@ function getUpgradeHint(player, uIdx) {
 }
 
 function offerUpgrades(player, lvl) {
-  const inv = player.upgInv || {};
   const pool = UPGRADES.map((_, idx) => {
     let weight = 10;
     for (const cmb of COMBOS) {
       if (!cmb.req.includes(idx)) continue;
       const other = cmb.req[0] === idx ? cmb.req[1] : cmb.req[0];
-      if ((inv[other] || 0) > (inv[idx] || 0)) weight += 16;
-      else if ((inv[other] || 0) > 0) weight += 6;
+      if ((player.inv[other] || 0) > (player.inv[idx] || 0)) weight += 16;
+      else if ((player.inv[other] || 0) > 0) weight += 6;
     }
     return { idx, weight };
   });
@@ -97,10 +93,6 @@ function rerollUpgrades(player, lvl) {
 }
 
 function applyUpgrade(room, player, choice) {
-  if (!player.upgInv) player.upgInv = {};
-  if (!player.combos) player.combos = {};
-  if (!player.superCombos) player.superCombos = {};
-
   const uIdx = choice[0];
   const rarIdx = choice[4] || 0;
   const rar = RARITIES[rarIdx] || RARITIES[0];
@@ -108,12 +100,12 @@ function applyUpgrade(room, player, choice) {
   if (!up) return;
 
   up.apply(player.S, rar.mult);
-  player.upgInv[uIdx] = (player.upgInv[uIdx] || 0) + 1;
+  player.inv[uIdx] = (player.inv[uIdx] || 0) + 1;
 
   for (const cmb of COMBOS) {
     if (!cmb.req.includes(uIdx)) continue;
-    const c0 = player.upgInv[cmb.req[0]] || 0;
-    const c1 = player.upgInv[cmb.req[1]] || 0;
+    const c0 = player.inv[cmb.req[0]] || 0;
+    const c1 = player.inv[cmb.req[1]] || 0;
     const targetLvl = Math.min(c0, c1);
     const curLvl = player.combos[cmb.id] || 0;
     if (targetLvl > curLvl) {
