@@ -282,9 +282,9 @@ function tickRoom(r, onVictory) {
     const maxY = Math.max(prevY, b.y) + 42;
 
     for (const e of r.E) {
-      if (b.l <= 0 || e.hp <= 0) break;
+      if (b.l <= 0) break;
+      if (e.hp <= 0) continue;
       if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY) continue;
-      if (b.h.has(e.id)) continue;
       const rad = e.r + 5;
       if (distToSegment2(prevX, prevY, b.x, b.y, e.x, e.y) > rad * rad) continue;
 

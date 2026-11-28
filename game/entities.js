@@ -436,7 +436,7 @@ function updateEnemies(r, al, pRate, damagePlayer) {
       }
     }
 
-    if (td < e.r + t.r && t.inv <= 0) {
+    if (td < e.r + t.r && t.invT <= 0) {
       damagePlayer(t, e.d);
       if (e.k === 6) { e.hp = 0; e.dead = true; }
     }
