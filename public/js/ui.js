@@ -7,8 +7,10 @@ window.UI = (function () {
   var tabModal = document.getElementById("tabModal");
   var subModal = document.getElementById("subModal");
 
-  var homeKey = "", lobbyKey = "", endKey = "", leftKey = "", rightKey = "", pickKey = "";
+  var lobbyKey = "", endKey = "", leftKey = "", rightKey = "", pickKey = "";
   var listeningAction = null;
+  var rightStatsBox = null;
+  var rightChatBox = null;
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -18,10 +20,38 @@ window.UI = (function () {
       .replace(/"/g, "&quot;");
   }
 
+  function protectInput(inp) {
+    if (!inp || inp.dataset.protected) return;
+    inp.dataset.protected = "1";
+    var stop = function (e) { e.stopPropagation(); };
+    inp.addEventListener("keydown", stop);
+    inp.addEventListener("keyup", stop);
+    inp.addEventListener("keypress", stop);
+  }
+
+  function protectAllInputs(root) {
+    var list = (root || document).querySelectorAll("input, select, textarea");
+    for (var i = 0; i < list.length; i++) protectInput(list[i]);
+  }
+
+  function setSideHudsVisible(show) {
+    if (show) {
+      leftHud.classList.add("active");
+      rightHud.classList.add("active");
+      ensureRightHudContainers();
+    } else {
+      leftHud.classList.remove("active");
+      rightHud.classList.remove("active");
+      leftHud.innerHTML = "";
+      rightHud.innerHTML = "";
+      rightStatsBox = null;
+      rightChatBox = null;
+    }
+  }
+
   function clearKeys() {
-    homeKey = lobbyKey = endKey = leftKey = rightKey = pickKey = "";
-    leftHud.classList.remove("active");
-    rightHud.classList.remove("active");
+    lobbyKey = endKey = leftKey = rightKey = pickKey = "";
+    setSideHudsVisible(false);
     pk.style.display = "none";
     tabModal.style.display = "none";
   }
@@ -65,6 +95,19 @@ window.UI = (function () {
     return '<span class="rank-pill" style="color:' + rk.col + '">' + esc(rk.name) + eloTxt + "</span>";
   }
 
+  function buildSkinSelect(App, id, selectedIdx, takenMap) {
+    var classes = (App.ency && App.ency.classes) || [];
+    var opts = classes.map(function (cl, idx) {
+      var cid = cl.id !== undefined ? cl.id : idx;
+      var takenBy = takenMap && takenMap[cid];
+      var label = takenBy
+        ? (cl.name + " (Prise par " + takenBy + ")")
+        : (cl.name + " — " + cl.bonus);
+      return '<option value="' + cid + '"' + (cid === selectedIdx ? " selected" : "") + (takenBy ? " disabled" : "") + ">" + esc(label) + "</option>";
+    }).join("");
+    return '<select id="' + id + '">' + opts + "</select>";
+  }
+
   function formatChatLines(App) {
     var log = (App && App.chatLog) || [];
     if (!log.length) {
@@ -86,15 +129,50 @@ window.UI = (function () {
     }
   }
 
+  // Conteneurs persistants à droite : les stats se rafraîchissent sans jamais recréer l'input du chat
+  function ensureRightHudContainers() {
+    if (!rightStatsBox) {
+      rightStatsBox = document.createElement("div");
+      rightStatsBox.style.display = "flex";
+      rightStatsBox.style.flexDirection = "column";
+      rightStatsBox.style.gap = "7px";
+      rightHud.appendChild(rightStatsBox);
+    }
+    if (!rightChatBox) {
+      rightChatBox = document.createElement("div");
+      rightChatBox.className = "hud-sec";
+      rightChatBox.innerHTML =
+        '<div class="hud-title"><span>Chat Escouade</span><span>[Entrée]</span></div>' +
+        '<div class="chat-box">' +
+          '<div class="chat-log">' + formatChatLines(window.App) + "</div>" +
+          '<form class="chat-form" id="gameChatForm">' +
+            '<input id="gameChatIn" type="text" autocomplete="off" spellcheck="false" maxlength="140" placeholder="Écrire un message…">' +
+            '<button type="submit">OK</button>' +
+          "</form>" +
+        "</div>";
+      rightHud.appendChild(rightChatBox);
+
+      var inp = document.getElementById("gameChatIn");
+      protectInput(inp);
+      var form = document.getElementById("gameChatForm");
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        if (window.App && inp.value.trim()) {
+          window.App.send({ t: "chat", m: inp.value.trim() });
+          inp.value = "";
+        }
+        inp.blur();
+      };
+    }
+  }
+
+  // --- Écran d'accueil ---
   function showHome(App, errMsg) {
     clearKeys();
     if (window.SoundFX) SoundFX.setCombatState(false, false);
 
     var classes = (App.ency && App.ency.classes) || [];
-    var curCl = classes[App.selectedSkin] || { name: "Recrue", bonus: "" };
-    var skinOpts = classes.map(function (c, i) {
-      return '<option value="' + i + '"' + (i === App.selectedSkin ? " selected" : "") + ">" + esc(c.name) + "</option>";
-    }).join("");
+    var curCl = classes[App.selectedSkin] || { name: "Recrue", passive: "", bonus: "" };
 
     var rejoinHtml = "";
     if (App.activeGame && App.activeGame.code) {
@@ -149,8 +227,8 @@ window.UI = (function () {
       '<div class="skin-bar">' +
         '<img id="homeSkinImg" class="skin-img" src="' + Sprites.getSkinDataUrl(App.selectedSkin, 0) + '" alt="">' +
         '<div class="skin-ctrl">' +
-          '<select id="homeSkinSel">' + skinOpts + "</select>" +
-          '<span id="homeSkinBonus">' + esc(curCl.bonus) + "</span>" +
+          buildSkinSelect(App, "homeSkinSel", App.selectedSkin, null) +
+          '<span id="homeSkinBonus"><b>' + esc(curCl.passive ? curCl.passive + " : " : "") + "</b>" + esc(curCl.bonus) + "</span>" +
         "</div>" +
       "</div>" +
       '<div class="row">' +
@@ -166,12 +244,15 @@ window.UI = (function () {
       "</div>" +
     "</div>";
 
+    protectAllInputs(ov);
+
     var skinSel = document.getElementById("homeSkinSel");
     skinSel.onchange = function () {
       var sk = parseInt(skinSel.value, 10) || 0;
       App.setSkin(sk);
       document.getElementById("homeSkinImg").src = Sprites.getSkinDataUrl(sk, 0);
-      document.getElementById("homeSkinBonus").textContent = (classes[sk] || {}).bonus || "";
+      var cl = classes[sk] || { passive: "", bonus: "" };
+      document.getElementById("homeSkinBonus").innerHTML = "<b>" + esc(cl.passive ? cl.passive + " : " : "") + "</b>" + esc(cl.bonus);
     };
 
     var guestIn = document.getElementById("guestNick");
@@ -211,9 +292,9 @@ window.UI = (function () {
     document.getElementById("btnSettings").onclick = function () { showSettings(); };
   }
 
+  // --- Salon d'attente ---
   function showLobby(App, d) {
-    leftHud.classList.remove("active");
-    rightHud.classList.remove("active");
+    setSideHudsVisible(false);
     pk.style.display = "none";
     if (window.SoundFX) SoundFX.setCombatState(false, false);
 
@@ -236,14 +317,10 @@ window.UI = (function () {
     }).join("") + "</div>";
 
     var mySkin = d.skins[d.me] || 0;
-    var skinOpts = classes.map(function (c, i) {
-      var takenBy = -1;
-      for (var j = 0; j < d.skins.length; j++) {
-        if (j !== d.me && d.skins[j] === i) takenBy = j;
-      }
-      var label = c.name + (takenBy !== -1 ? " (Pris par " + App.pName(takenBy) + ")" : "");
-      return '<option value="' + i + '"' + (i === mySkin ? " selected" : "") + (takenBy !== -1 ? " disabled" : "") + ">" + esc(label) + "</option>";
-    }).join("");
+    var takenMap = {};
+    for (var j = 0; j < d.skins.length; j++) {
+      if (j !== d.me) takenMap[d.skins[j]] = App.pName(j);
+    }
 
     var slotsHtml = '<div class="slots">';
     for (var s = 0; s < 6; s++) {
@@ -260,6 +337,7 @@ window.UI = (function () {
     }
     slotsHtml += "</div>";
 
+    var curCl = classes[mySkin] || { passive: "", bonus: "" };
     ov.style.display = "flex";
     ov.innerHTML = '<div class="pn wide">' +
       "<h2>Salon · Code " + esc(d.code) + "</h2>" +
@@ -268,15 +346,15 @@ window.UI = (function () {
       '<div class="skin-bar">' +
         '<img class="skin-img" src="' + Sprites.getSkinDataUrl(mySkin, d.me) + '" alt="">' +
         '<div class="skin-ctrl">' +
-          '<select id="lobSkinSel">' + skinOpts + "</select>" +
-          "<span>" + esc((classes[mySkin] || {}).bonus || "") + "</span>" +
+          buildSkinSelect(App, "lobSkinSel", mySkin, takenMap) +
+          "<span><b>" + esc(curCl.passive ? curCl.passive + " : " : "") + "</b>" + esc(curCl.bonus) + "</span>" +
         "</div>" +
       "</div>" +
       slotsHtml +
       '<div class="chat-box">' +
         '<div class="chat-log lobby-log">' + formatChatLines(App) + "</div>" +
         '<form class="chat-form" id="lobbyChatForm">' +
-          '<input id="lobbyChatIn" maxlength="140" placeholder="Écrire un message dans le salon…">' +
+          '<input id="lobbyChatIn" type="text" autocomplete="off" spellcheck="false" maxlength="140" placeholder="Écrire un message dans le salon…">' +
           '<button type="submit">Envoyer</button>' +
         "</form>" +
       "</div>" +
@@ -291,6 +369,7 @@ window.UI = (function () {
       "</div>" +
     "</div>";
 
+    protectAllInputs(ov);
     renderChat(App);
 
     var dBtns = ov.querySelectorAll(".diff-btn");
@@ -331,6 +410,7 @@ window.UI = (function () {
     document.getElementById("btnLeave").onclick = function () { App.leaveRoom(); };
   }
 
+  // --- HUD gauche : Salle, Escouade, Équipement (bonus actuels) & Contrôles ---
   function renderLeftHud(App, d) {
     var themes = (App.ency && App.ency.themes) || [];
     var ranks = (App.ency && App.ency.ranks) || [];
@@ -350,10 +430,6 @@ window.UI = (function () {
     var key = Math.floor(d.tm) + "|" + d.th + "|" + d.k + "|" + (d.rr || 0) + "|" + d.flk + "|" + sqSig + "|" + JSON.stringify(d.inv) + "|" + JSON.stringify(d.cmb) + "|" + JSON.stringify(d.sup);
     if (key === leftKey) return;
     leftKey = key;
-
-    var activeInput = document.getElementById("gameChatIn");
-    var draftChat = activeInput ? activeInput.value : "";
-    var hadFocus = activeInput && document.activeElement === activeInput;
 
     var infoHtml = '<div class="hud-sec">' +
       '<div class="hud-title"><span>Salle ' + esc(d.code) + ' · <span style="color:' + curDiff.col + '">' + esc(curDiff.name) + '</span></span><span>' + esc(curRk.name) + "</span></div>" +
@@ -385,7 +461,10 @@ window.UI = (function () {
     var me = d.p[d.me];
     var mySk = me ? (me[16] || 0) : App.selectedSkin;
     var myCl = classes[mySk] || { name: "Recrue", bonus: "" };
-    var invHtml = '<div class="hud-sec"><div class="hud-title"><span>Équipement</span><span>' + esc(myCl.name) + "</span></div>" +
+    var totalUpgrades = 0;
+    (Array.isArray(d.inv) ? d.inv : []).forEach(function (c) { totalUpgrades += (c || 0); });
+
+    var invHtml = '<div class="hud-sec"><div class="hud-title"><span>Bonus actuels (' + totalUpgrades + ')</span><span>' + esc(myCl.name) + "</span></div>" +
       '<div class="inv-wrap">' +
       '<div class="inv-lbl"><img src="' + Sprites.getSkinDataUrl(mySk, d.me) + '" alt=""><span>' + esc(myCl.bonus) + "</span></div>";
 
@@ -402,11 +481,6 @@ window.UI = (function () {
     });
     invHtml += "</div></div>";
 
-    var chatHtml = '<div class="hud-sec"><div class="hud-title"><span>Chat Escouade</span><span>[Entrée]</span></div>' +
-      '<div class="chat-box"><div class="chat-log">' + formatChatLines(App) + "</div>" +
-      '<form class="chat-form" id="gameChatForm"><input id="gameChatIn" maxlength="140" placeholder="Écrire…" value="' + esc(draftChat) + '"><button type="submit">OK</button></form>' +
-      "</div></div>";
-
     var dashCd = me ? Math.ceil(me[9] || 0) : 0;
     var actHtml = '<div class="hud-sec"><div class="hud-actions">' +
       '<button type="button" data-act="tab">Stats [Tab]</button>' +
@@ -415,8 +489,7 @@ window.UI = (function () {
       '<button type="button" data-act="dash">' + (dashCd > 0 ? "Dash (" + dashCd + "s)" : "Esquive") + "</button>" +
     "</div></div>";
 
-    leftHud.innerHTML = infoHtml + squadHtml + invHtml + chatHtml + actHtml;
-    renderChat(App);
+    leftHud.innerHTML = infoHtml + squadHtml + invHtml + actHtml;
 
     var btns = leftHud.querySelectorAll("button[data-act]");
     for (var b = 0; b < btns.length; b++) {
@@ -428,58 +501,59 @@ window.UI = (function () {
         else if (act === "dash") App.send({ t: "dash" });
       };
     }
-
-    var gForm = document.getElementById("gameChatForm");
-    if (gForm) {
-      gForm.onsubmit = function (e) {
-        e.preventDefault();
-        var inp = document.getElementById("gameChatIn");
-        if (inp && inp.value.trim()) {
-          App.send({ t: "chat", m: inp.value.trim() });
-          inp.value = "";
-        }
-        if (inp) inp.blur();
-      };
-    }
-    if (hadFocus) {
-      var restored = document.getElementById("gameChatIn");
-      if (restored) restored.focus();
-    }
   }
 
+  // --- HUD droite : 3 tableaux complets (Offensif, Défensif, Utilitaire) ---
   function renderRightHud(d) {
     var st = d.stMe;
     if (!st) return;
+    ensureRightHudContainers();
+
     var key = JSON.stringify(st);
     if (key === rightKey) return;
     rightKey = key;
 
-    var rows = [
-      ["Points de vie", st.hp + " / " + st.maxHp, st.maxHp > 100 ? "boosted" : ""],
-      ["Dégâts", "×" + st.dmg, st.dmg > 1 ? "boosted" : ""],
-      ["Cadence de tir", st.rate + " /s", st.rate > 2 ? "boosted" : ""],
-      ["Projectiles", String(st.multi), st.multi > 1 ? "gold-val" : ""],
-      ["Perforation", String(st.pierce), st.pierce > 0 ? "boosted" : ""],
-      ["Ricochets", String(st.bounce), st.bounce > 0 ? "boosted" : ""],
-      ["Critique", st.crit + "% (×" + st.critMult + ")", st.crit > 0 ? "gold-val" : ""],
-      ["Vitesse", st.speed + "%", st.speed > 100 ? "boosted" : ""],
-      ["Armure", st.armor + "%", st.armor > 0 ? "boosted" : ""],
-      ["Régénération", "+" + st.regen + " PV/s", st.regen > 0 ? "boosted" : ""],
-      ["Vol de vie", st.lifesteal + "%", st.lifesteal > 0 ? "boosted" : ""],
-      ["Aimant XP", st.magnet + " px", st.magnet > 85 ? "boosted" : ""],
-      ["Lames orbitales", st.orb + " (" + st.orbDmg + "%)", st.orb > 0 ? "gold-val" : ""],
-      ["Onde de choc", st.nova > 0 ? ("Niv." + st.nova + " / " + st.novaEvery + " tirs") : "—", st.nova > 0 ? "gold-val" : ""],
-      ["Aura de givre", st.frostR > 0 ? (st.frostR + " px (-" + st.frostSlow + "%)") : "—", st.frostR > 0 ? "boosted" : ""],
-      ["Drones", String(st.drone), st.drone > 0 ? "gold-val" : ""],
-      ["Bonus XP", st.xpMult + "%", st.xpMult > 100 ? "boosted" : ""]
-    ];
+    function row(lbl, val, isBoosted, isGold) {
+      var cls = isGold ? "gold-val" : (isBoosted ? "boosted" : "");
+      return "<tr><td>" + lbl + '</td><td class="' + cls + '">' + val + "</td></tr>";
+    }
 
-    rightHud.innerHTML = '<div class="hud-sec">' +
-      '<div class="hud-title"><span>Statistiques</span><span>Niv. ' + d.l + "</span></div>" +
-      '<table class="stat-tbl">' +
-      rows.map(function (r) { return "<tr><td>" + r[0] + '</td><td class="' + r[2] + '">' + r[1] + "</td></tr>"; }).join("") +
-      "</table>" +
-    "</div>";
+    var dmg = Number(st.dmg) || 1;
+    var rate = Number(st.rate) || 0;
+    var critMult = Number(st.critMult) || 2.2;
+    var regen = Number(st.regen) || 0;
+    var lifesteal = Number(st.lifesteal) || 0;
+
+    var offRows =
+      row("Dégâts", "×" + dmg.toFixed(2), dmg > 1.01, dmg >= 2.0) +
+      row("Cadence de tir", rate.toFixed(1) + " /s", rate > 2.0, false) +
+      row("Projectiles / salve", st.multi, st.multi > 1, st.multi >= 4) +
+      row("Perforation", "+" + st.pierce, st.pierce > 0, false) +
+      row("Ricochets", "+" + st.bounce, st.bounce > 0, false) +
+      row("Chance critique", st.crit + " %", st.crit > 0, st.crit >= 40) +
+      row("Dégâts critiques", "×" + critMult.toFixed(1), critMult > 2.2, false) +
+      row("Vitesse projectiles", st.projSpd + " %", st.projSpd > 100, false) +
+      row("Onde de choc", st.nova > 0 ? ("Niv." + st.nova + " (/" + st.novaEvery + " tirs)") : "Inactive", st.nova > 0, st.nova > 0) +
+      row("Déflagration", st.corpseExp > 0 ? (st.corpseExp + " % dég.") : "Inactive", st.corpseExp > 0, false) +
+      row("Drones autonomes", st.drone, st.drone > 0, st.drone > 0);
+
+    var defRows =
+      row("Points de vie", st.hp + " / " + st.maxHp, st.maxHp > 100, false) +
+      row("Armure (réduction)", st.armor + " %", st.armor > 0, st.armor >= 25) +
+      row("Régénération", "+" + regen.toFixed(1) + " PV/s", regen > 0, false) +
+      row("Vol de vie", lifesteal.toFixed(1) + " %", lifesteal > 0, false) +
+      row("Vitesse déplacement", st.speed + " %", st.speed > 100, false);
+
+    var utilRows =
+      row("Lames orbitales", st.orb + " (" + st.orbSpd + " %)", st.orb > 0, st.orb >= 4) +
+      row("Ralentissement givre", st.frostSlow > 0 ? ("-" + st.frostSlow + " %") : "Inactif", st.frostSlow > 0, false) +
+      row("Portée aimant", st.magnet + " px", st.magnet > 85, false) +
+      row("Gain d’expérience", st.xpMult + " %", st.xpMult > 100, false);
+
+    rightStatsBox.innerHTML =
+      '<div class="hud-sec"><div class="hud-title"><span>Stats Offensives</span><span>En direct</span></div><table class="stat-tbl"><tbody>' + offRows + "</tbody></table></div>" +
+      '<div class="hud-sec"><div class="hud-title"><span>Stats Défensives</span><span></span></div><table class="stat-tbl"><tbody>' + defRows + "</tbody></table></div>" +
+      '<div class="hud-sec"><div class="hud-title"><span>Contrôle &amp; Utilitaire</span><span></span></div><table class="stat-tbl"><tbody>' + utilRows + "</tbody></table></div>";
   }
 
   function renderPickCards(App, d) {
@@ -532,8 +606,7 @@ window.UI = (function () {
   }
 
   function showEndScreen(App, d) {
-    leftHud.classList.remove("active");
-    rightHud.classList.remove("active");
+    setSideHudsVisible(false);
     pk.style.display = "none";
     if (window.SoundFX) SoundFX.setCombatState(false, false);
 
@@ -740,6 +813,7 @@ window.UI = (function () {
       '<div style="display:flex;flex-direction:column;gap:6px">' + listHtml + "</div>" +
     "</div>";
 
+    protectAllInputs(subModal);
     document.getElementById("mClose").onclick = closeModals;
     document.getElementById("addFriendForm").onsubmit = function (e) {
       e.preventDefault();
