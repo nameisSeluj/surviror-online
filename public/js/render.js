@@ -191,6 +191,13 @@ window.Render = (function () {
   }
 
   function drawFrame(ctx, App, tt) {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (ctx.canvas.width !== W * dpr || ctx.canvas.height !== H * dpr) {
+      ctx.canvas.width = W * dpr;
+      ctx.canvas.height = H * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    
     var S = App.S;
     var themes = (App.ency && App.ency.themes) || [];
     var thIdx = S ? (S.th || 0) : 0;

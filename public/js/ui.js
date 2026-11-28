@@ -6,6 +6,8 @@ window.UI = (function () {
   var tt = document.getElementById("tt");
   var tabModal = document.getElementById("tabModal");
   var subModal = document.getElementById("subModal");
+  var canvasEl = document.getElementById("c");
+
   if (subModal) subModal.style.zIndex = "1000";
   if (tabModal) tabModal.style.zIndex = "950";
 
@@ -36,14 +38,49 @@ window.UI = (function () {
     for (var i = 0; i < list.length; i++) protectInput(list[i]);
   }
 
+  // Ajuste la mise en page pour occuper toute la largeur sans jamais aplatir le ratio 800:560
+  function syncViewportLayout(sideHudsActive) {
+    if (!canvasEl) return;
+    var parent = canvasEl.parentElement;
+    if (parent && parent !== document.body) {
+      parent.style.width = "100vw";
+      parent.style.maxWidth = "100vw";
+      parent.style.height = "100vh";
+      parent.style.boxSizing = "border-box";
+      parent.style.display = "flex";
+      parent.style.alignItems = "center";
+      parent.style.justifyContent = "center";
+      parent.style.gap = sideHudsActive ? "10px" : "0px";
+      parent.style.padding = "8px";
+      parent.style.overflow = "hidden";
+    }
+    canvasEl.style.flex = "1 1 auto";
+    canvasEl.style.minWidth = "0";
+    canvasEl.style.width = "100%";
+    canvasEl.style.height = "auto";
+    canvasEl.style.maxWidth = "100%";
+    canvasEl.style.maxHeight = "calc(100vh - 16px)";
+    canvasEl.style.aspectRatio = "800 / 560";
+    canvasEl.style.objectFit = "contain";
+  }
+
   function setSideHudsVisible(show) {
     if (show) {
       leftHud.classList.add("active");
       rightHud.classList.add("active");
-      leftHud.style.maxHeight = "calc(100vh - 20px)";
+      leftHud.style.flex = "0 0 245px";
+      leftHud.style.width = "245px";
+      leftHud.style.maxWidth = "245px";
+      leftHud.style.maxHeight = "calc(100vh - 16px)";
       leftHud.style.overflowY = "auto";
-      rightHud.style.maxHeight = "calc(100vh - 20px)";
+
+      rightHud.style.flex = "0 0 245px";
+      rightHud.style.width = "245px";
+      rightHud.style.maxWidth = "245px";
+      rightHud.style.maxHeight = "calc(100vh - 16px)";
       rightHud.style.overflowY = "auto";
+
+      syncViewportLayout(true);
       ensureRightHudContainers();
     } else {
       leftHud.classList.remove("active");
@@ -52,6 +89,7 @@ window.UI = (function () {
       rightHud.innerHTML = "";
       rightStatsBox = null;
       rightChatBox = null;
+      syncViewportLayout(false);
     }
   }
 
@@ -146,6 +184,7 @@ window.UI = (function () {
     if (!rightChatBox) {
       rightChatBox = document.createElement("div");
       rightChatBox.className = "hud-sec";
+      rightChatBox.style.flexShrink = "0";
       rightChatBox.innerHTML =
         '<div class="hud-title"><span>Chat Escouade</span><span>[Entrée]</span></div>' +
         '<div class="chat-box">' +
@@ -171,7 +210,6 @@ window.UI = (function () {
     }
   }
 
-  // Normalise l'inventaire quel que soit le format envoyé par le serveur
   function extractInventory(d) {
     var me = d.p && d.p[d.me];
     var raw = d.inv !== undefined ? d.inv : (d.upgrades !== undefined ? d.upgrades : (me && me.inv));
@@ -181,10 +219,12 @@ window.UI = (function () {
     if (Array.isArray(raw)) {
       for (var i = 0; i < raw.length; i++) {
         var entry = raw[i];
-        if (typeof entry === "number") {
-          if (entry > 0) {
-            items.push({ idx: i, cnt: entry });
-            total += entry;
+        if (entry == null) continue;
+        if (typeof entry === "number" || typeof entry === "string") {
+          var n = Number(entry) || 0;
+          if (n > 0) {
+            items.push({ idx: i, cnt: n });
+            total += n;
           }
         } else if (Array.isArray(entry)) {
           var cArr = Number(entry[1]) || 0;
@@ -192,7 +232,7 @@ window.UI = (function () {
             items.push({ idx: Number(entry[0]), cnt: cArr });
             total += cArr;
           }
-        } else if (entry && typeof entry === "object") {
+        } else if (typeof entry === "object") {
           var idObj = entry.id !== undefined ? entry.id : (entry.idx !== undefined ? entry.idx : entry.u);
           var cObj = Number(entry.cnt !== undefined ? entry.cnt : (entry.count !== undefined ? entry.count : (entry.lvl || 1)));
           if (idObj !== undefined && cObj > 0) {
@@ -460,7 +500,7 @@ window.UI = (function () {
     document.getElementById("btnLeave").onclick = function () { App.leaveRoom(); };
   }
 
-  // --- HUD gauche : Salle, Escouade, Inventaire des bonus & Contrôles ---
+  // --- HUD gauche ---
   function renderLeftHud(App, d) {
     var themes = (App.ency && App.ency.themes) || [];
     var ranks = (App.ency && App.ency.ranks) || [];
@@ -478,7 +518,7 @@ window.UI = (function () {
     var sqSig = d.p.map(function (p) {
       return Math.ceil(p[2]) + "/" + p[3] + "_" + p[4] + "_" + p[16] + "_" + (p[19] || 0) + "_" + Math.ceil(p[9] || 0) + "_" + (p[24] || 0);
     }).join(";");
-    var key = Math.floor(d.tm) + "|" + d.th + "|" + d.k + "|" + (d.rr || 0) + "|" + d.flk + "|" + sqSig + "|" + JSON.stringify(invData.items) + "|" + JSON.stringify(d.cmb) + "|" + JSON.stringify(d.sup);
+    var key = Math.floor(d.tm) + "|" + d.th + "|" + d.k + "|" + (d.rr || 0) + "|" + d.flk + "|" + sqSig + "|" + JSON.stringify(d.inv) + "|" + JSON.stringify(d.cmb) + "|" + JSON.stringify(d.sup);
     if (key === leftKey) return;
     leftKey = key;
 
@@ -513,38 +553,45 @@ window.UI = (function () {
     var mySk = me ? (me[16] || 0) : App.selectedSkin;
     var myCl = classes[mySk] || { name: "Recrue", bonus: "" };
 
+    var pillStyle = "display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:4px;font-size:.68rem;line-height:1.2;background:rgba(255,255,255,.07);border:1px solid rgba(229,169,60,.32);color:#f0e6d6;";
+    var supStyle = "display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:4px;font-size:.68rem;font-weight:700;background:rgba(217,78,78,.22);border:1px solid #d94e4e;color:#ffd166;";
+    var cmbStyle = "display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:4px;font-size:.68rem;font-weight:700;background:rgba(229,169,60,.2);border:1px solid #e5a93c;color:#ffd166;";
+
     var invHtml = '<div class="hud-sec"><div class="hud-title"><span>Inventaire bonus (' + invData.total + ')</span><span>' + esc(myCl.name) + "</span></div>" +
-   '<div class="inv-wrap" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">' +
-   '<div class="inv-lbl" style="width:100%"><img src="' + Sprites.getSkinDataUrl(mySk, d.me) + '" alt=""><span>' + esc(myCl.bonus) + "</span></div>" +
-   (invData.items.length === 0 && !(d.cmb && d.cmb.length) && !(d.sup && d.sup.length)
-     ? '<span style="font-size:.67rem;color:var(--muted)">Aucun bonus choisi (gagne un niveau)</span>'
-     : "");
+      '<div class="inv-wrap" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;max-height:none;overflow:visible">' +
+      '<div class="inv-lbl" style="width:100%;display:flex;align-items:center;gap:5px;margin-bottom:2px"><img style="width:16px;height:16px" src="' + Sprites.getSkinDataUrl(mySk, d.me) + '" alt=""><span>' + esc(myCl.bonus) + "</span></div>" +
+      (invData.items.length === 0 && !(d.cmb && d.cmb.length) && !(d.sup && d.sup.length)
+        ? '<span style="font-size:.67rem;color:var(--muted)">Aucun bonus choisi</span>'
+        : "");
 
- (d.sup || []).forEach(function (it) {
-   if (supers[it.id]) invHtml += '<span class="inv-sup">✦ ' + esc(supers[it.id].name) + "</span>";
- });
- (d.cmb || []).forEach(function (it) {
-   if (combos[it.id]) invHtml += '<span class="inv-cmb">★ ' + esc(combos[it.id].name) + " N." + it.lvl + "</span>";
- });
- invData.items.forEach(function (it) {
-   var up = upgrades[it.idx];
-   var label = up ? (up.short || up.name || ("Bonus #" + (it.idx + 1))) : ("Bonus #" + (it.idx + 1));
-   var icon = (Sprites.UP_IMGS && Sprites.UP_IMGS[it.idx]) ? '<img src="' + Sprites.UP_IMGS[it.idx] + '" alt="">' : "";
-   invHtml += '<span class="inv-item">' + icon + esc(label) + " <em>×" + it.cnt + "</em></span>";
- });
- invHtml += "</div></div>";
+    (d.sup || []).forEach(function (it) {
+      var sp = supers[it.id] || supers.find(function (x) { return x && x.id === it.id; });
+      if (sp) invHtml += '<span class="inv-sup" style="' + supStyle + '">✦ ' + esc(sp.name) + "</span>";
+    });
+    (d.cmb || []).forEach(function (it) {
+      var cb = combos[it.id] || combos.find(function (x) { return x && x.id === it.id; });
+      if (cb) invHtml += '<span class="inv-cmb" style="' + cmbStyle + '">★ ' + esc(cb.name) + " N." + it.lvl + "</span>";
+    });
+    invData.items.forEach(function (it) {
+      var up = upgrades[it.idx] || upgrades.find(function (x) { return x && x.id === it.idx; });
+      var label = up ? (up.short || up.name || ("Bonus #" + (it.idx + 1))) : ("Bonus #" + (it.idx + 1));
+      var imgSrc = Sprites.UP_IMGS && Sprites.UP_IMGS[it.idx];
+      var icon = imgSrc ? '<img style="width:13px;height:13px;object-fit:contain" src="' + imgSrc + '" alt="">' : "";
+      invHtml += '<span class="inv-item" style="' + pillStyle + '">' + icon + "<span>" + esc(label) + '</span><b style="color:#e5a93c">×' + it.cnt + "</b></span>";
+    });
+    invHtml += "</div></div>";
 
- var dashCd = me ? Math.ceil(me[9] || 0) : 0;
- var actHtml = '<div class="hud-sec"><div class="hud-actions">' +
-   '<button type="button" data-act="tab">Stats [Tab]</button>' +
-   '<button type="button" data-act="pause">Pause</button>' +
-   '<button type="button" data-act="settings">Réglages</button>' +
-   '<button type="button" data-act="dash">' + (dashCd > 0 ? "Dash (" + dashCd + "s)" : "Esquive") + "</button>" +
- "</div></div>";
+    var dashCd = me ? Math.ceil(me[9] || 0) : 0;
+    var actHtml = '<div class="hud-sec"><div class="hud-actions">' +
+      '<button type="button" data-act="tab">Stats [Tab]</button>' +
+      '<button type="button" data-act="pause">Pause</button>' +
+      '<button type="button" data-act="settings">Réglages</button>' +
+      '<button type="button" data-act="dash">' + (dashCd > 0 ? "Dash (" + dashCd + "s)" : "Esquive") + "</button>" +
+    "</div></div>";
 
- leftHud.innerHTML = infoHtml + squadHtml + invHtml + actHtml;
- var secs = leftHud.querySelectorAll(".hud-sec");
- for (var s = 0; s < secs.length; s++) secs[s].style.flexShrink = "0";
+    leftHud.innerHTML = infoHtml + squadHtml + invHtml + actHtml;
+    var secs = leftHud.querySelectorAll(".hud-sec");
+    for (var s = 0; s < secs.length; s++) secs[s].style.flexShrink = "0";
 
     var btns = leftHud.querySelectorAll("button[data-act]");
     for (var b = 0; b < btns.length; b++) {
@@ -558,7 +605,7 @@ window.UI = (function () {
     }
   }
 
-  // --- HUD droite : 3 tableaux complets (Offensif, Défensif, Utilitaire) ---
+  // --- HUD droite ---
   function renderRightHud(d) {
     var st = d.stMe;
     if (!st) return;
@@ -662,6 +709,7 @@ window.UI = (function () {
 
   function showEndScreen(App, d) {
     pauseKey = "";
+    lobbyKey = "";
     setSideHudsVisible(false);
     pk.style.display = "none";
     if (window.SoundFX) SoundFX.setCombatState(false, false);
@@ -736,29 +784,41 @@ window.UI = (function () {
     if (d.st === "lobby") { showLobby(App, d); return; }
     if (d.st === "win" || d.st === "over") { showEndScreen(App, d); return; }
 
+    // Dès que la partie est lancée, on réinitialise lobbyKey et endKey
+    lobbyKey = "";
+    endKey = "";
+
     if (window.SoundFX) SoundFX.setCombatState(true, Boolean(d.bn));
     setSideHudsVisible(true);
 
-    var isPaused = Boolean(d.mpz || d.pz);
-    var nextPauseKey = isPaused ? ("1|" + (d.pby !== undefined ? d.pby : 0)) : "";
-    if (nextPauseKey !== pauseKey) {
-      pauseKey = nextPauseKey;
-      if (isPaused) {
+    // Pause manuelle uniquement (d.mpz), sans masquer les cartes d'amélioration (d.pz)
+    var isManualPause = Boolean(d.mpz);
+    if (isManualPause) {
+      var nextPauseKey = "1|" + (d.pby !== undefined ? d.pby : -1);
+      if (nextPauseKey !== pauseKey || ov.style.display !== "flex") {
+        pauseKey = nextPauseKey;
+        var pauserName = (d.pby !== undefined && d.pby >= 0) ? App.pName(d.pby) : "l’escouade";
         ov.style.display = "flex";
         ov.innerHTML = '<div class="pn">' +
           "<h2>Jeu en Pause</h2>" +
-          "<p>Mis en pause par <b>" + esc(App.pName(d.pby || 0)) + "</b></p>" +
+          "<p>Mis en pause par <b>" + esc(pauserName) + "</b></p>" +
           '<div class="row">' +
             '<button type="button" class="main" id="btnResume">Reprendre</button>' +
+            '<button type="button" id="btnPauseEncy">Encyclopédie</button>' +
             '<button type="button" id="btnPauseSet">Réglages</button>' +
             '<button type="button" class="back" id="btnPauseLeave">Quitter</button>' +
           "</div>" +
         "</div>";
         document.getElementById("btnResume").onclick = function () { App.send({ t: "pause" }); };
+        document.getElementById("btnPauseEncy").onclick = function () { showEncyclopedia(App, "classes"); };
         document.getElementById("btnPauseSet").onclick = function () { showSettings(); };
         document.getElementById("btnPauseLeave").onclick = function () { App.leaveRoom(); };
-      } else {
+      }
+    } else {
+      pauseKey = "";
+      if (ov.style.display !== "none") {
         ov.style.display = "none";
+        ov.innerHTML = "";
       }
     }
 
@@ -999,44 +1059,104 @@ window.UI = (function () {
     document.getElementById("mClose").onclick = closeModals;
   }
 
+  // --- Encyclopédie complète (6 onglets) ---
   function showEncyclopedia(App, tab) {
     var active = tab || "classes";
     var e = App.ency || {};
-    var tabs = [["classes", "Classes"], ["upgrades", "Améliorations"], ["combos", "Combos"], ["enemies", "Bestiaire"]];
+    var tabs = [
+      ["classes", "Classes (" + (e.classes || []).length + ")"],
+      ["upgrades", "Améliorations (" + (e.upgrades || []).length + ")"],
+      ["combos", "Combos (" + ((e.combos || []).length + (e.super_combos || []).length) + ")"],
+      ["enemies", "Bestiaire (" + ((e.enemies || []).length + (e.bosses || []).length) + ")"],
+      ["waves", "Vagues (1–50)"],
+      ["themes", "Zones & Ranked"]
+    ];
     var tabsHtml = '<div class="tabs-bar">' + tabs.map(function (t) {
       return '<button type="button" data-tab="' + t[0] + '" class="' + (active === t[0] ? "act" : "") + '">' + t[1] + "</button>";
     }).join("") + "</div>";
 
-    var grid = '<div class="ency-grid">';
+    var body = "";
     if (active === "classes") {
-      grid += (e.classes || []).map(function (c, i) {
-        return '<div class="e-card"><b><img class="p-ava" src="' + Sprites.getSkinDataUrl(i, 0) + '" alt="">' + esc(c.name) + "</b><span>" + esc(c.passive || "") + "</span><em>" + esc(c.bonus) + "</em></div>";
-      }).join("");
+      body = '<div class="ency-grid">' + (e.classes || []).map(function (c, i) {
+        var cid = c.id !== undefined ? c.id : i;
+        return '<div class="e-card">' +
+          '<b><img class="p-ava" src="' + Sprites.getSkinDataUrl(cid, 0) + '" alt="">' + esc(c.name) + "</b>" +
+          '<span style="color:var(--gold);font-weight:700">' + esc(c.passive || "") + "</span>" +
+          "<em>" + esc(c.bonus) + "</em>" +
+        "</div>";
+      }).join("") + "</div>";
     } else if (active === "upgrades") {
-      grid += (e.upgrades || []).map(function (u) {
-        return '<div class="e-card"><b>' + esc(u.short || u.name) + "</b><span>" + esc(u.desc) + "</span></div>";
-      }).join("");
+      var rarBar = (e.rarities || []).length
+        ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' +
+            (e.rarities || []).map(function (r) {
+              return '<span class="rank-pill" style="border:1px solid ' + r.col + ';color:' + r.col + ';padding:2px 8px;border-radius:4px;font-size:.7rem">' +
+                esc(r.name) + (r.mult ? " (×" + r.mult + ")" : "") + "</span>";
+            }).join("") +
+          "</div>"
+        : "";
+      body = rarBar + '<div class="ency-grid">' + (e.upgrades || []).map(function (u, idx) {
+        var uid = u.id !== undefined ? u.id : idx;
+        var ico = (Sprites.UP_IMGS && Sprites.UP_IMGS[uid]) ? '<img class="p-ava" src="' + Sprites.UP_IMGS[uid] + '" alt="">' : "";
+        return '<div class="e-card"><b>' + ico + esc(u.short || u.name) + "</b><span>" + esc(u.desc) + "</span></div>";
+      }).join("") + "</div>";
     } else if (active === "combos") {
-      grid += (e.combos || []).map(function (c) {
-        return '<div class="e-card"><b>★ ' + esc(c.name) + "</b><span>Requis : " + esc((c.req || []).join(" + ")) + "</span><em>" + esc(c.desc) + "</em></div>";
-      }).join("");
-      grid += (e.super_combos || []).map(function (s) {
-        return '<div class="e-card sup"><b>✦ ' + esc(s.name) + "</b><span>Fusion : " + esc((s.req || []).join(" + ")) + "</span><em>" + esc(s.desc) + "</em></div>";
-      }).join("");
+      body = '<div class="ency-grid">' +
+        (e.combos || []).map(function (c) {
+          return '<div class="e-card"><b>★ ' + esc(c.name) + "</b><span>Recette : <b>" + esc((c.req || []).join(" + ")) + "</b></span><em>" + esc(c.desc) + "</em></div>";
+        }).join("") +
+        (e.super_combos || []).map(function (s) {
+          return '<div class="e-card sup"><b>✦ ' + esc(s.name) + "</b><span>Fusion ultime : <b>" + esc((s.req || []).join(" + ")) + "</b></span><em>" + esc(s.desc) + "</em></div>";
+        }).join("") +
+      "</div>";
+    } else if (active === "enemies") {
+      body = '<div class="ency-grid">' +
+        (e.bosses || []).map(function (b, idx) {
+          var col = (Sprites.BOSS_COLS && Sprites.BOSS_COLS[idx]) || "#d94e4e";
+          return '<div class="e-card sup" style="border-color:' + col + '"><b style="color:' + col + '">BOSS · ' + esc(b.name) + " (" + esc(b.wave || "") + ")</b><span>" + esc(b.role || "") + "</span></div>";
+        }).join("") +
+        (e.enemies || []).map(function (m, idx) {
+          var col = (Sprites.EC && Sprites.EC[idx]) || "var(--text)";
+          return '<div class="e-card"><b style="color:' + col + '">' + esc(m.name) + " (Vague " + m.waveMin + "+)</b><span>" + esc(m.role || "") + "</span></div>";
+        }).join("") +
+      "</div>";
+    } else if (active === "waves") {
+      var waves = e.waves || [];
+      body = '<div class="tbl-wrap" style="max-height:58vh;overflow-y:auto"><table class="stbl">' +
+        "<thead><tr><th>Vague</th><th>Ennemis</th><th>PV ×</th><th>Types actifs</th><th>Alerte Boss</th></tr></thead><tbody>" +
+        waves.map(function (w) {
+          return '<tr class="' + (w.boss ? "me-row" : "") + '">' +
+            "<td><b>" + w.wave + "</b></td>" +
+            "<td>" + w.baseCount + "</td>" +
+            "<td>×" + w.hpMult + "</td>" +
+            '<td style="font-size:.7rem">' + esc((w.enemies || []).join(", ")) + "</td>" +
+            '<td style="color:' + (w.boss ? "#ff9e9e" : "var(--muted)") + ';font-weight:700">' + esc(w.boss || "—") + "</td>" +
+          "</tr>";
+        }).join("") +
+      "</tbody></table></div>";
     } else {
-      grid += (e.bosses || []).map(function (b) {
-        return '<div class="e-card sup"><b>BOSS · ' + esc(b.name) + " (" + esc(b.wave || "") + ")</b><span>" + esc(b.role || "") + "</span></div>";
+      var diffsObj = e.difficulties || {};
+      var diffCards = Object.keys(diffsObj).map(function (dk) {
+        var df = diffsObj[dk];
+        return '<div class="e-card" style="border-color:' + df.col + '"><b style="color:' + df.col + '">' + esc(df.name) + "</b><span>" + esc(df.desc || "") + "</span></div>";
       }).join("");
-      grid += (e.enemies || []).map(function (m) {
-        return '<div class="e-card"><b>' + esc(m.name) + " (Vague " + m.waveMin + "+)</b><span>" + esc(m.role || "") + "</span></div>";
+      var themeCards = (e.themes || []).map(function (th, idx) {
+        var wStart = idx * 10 + 1;
+        var wEnd = (idx + 1) * 10;
+        return '<div class="e-card" style="border-color:' + th.accent + '"><b style="color:' + th.accent + '">' + esc(th.name) + " (Vagues " + wStart + "–" + wEnd + ")</b><span>Gardien : <b>" + esc(th.boss || "") + "</b></span></div>";
       }).join("");
+      var rankCards = (e.ranks || []).map(function (rk) {
+        return '<span class="rank-pill" style="border:1px solid ' + rk.col + ';color:' + rk.col + ';padding:3px 9px;border-radius:4px;font-size:.72rem">' +
+          esc(rk.name) + " (" + (rk.minElo || 0) + "+ Elo)</span>";
+      }).join("");
+      body = '<div class="hud-title"><span>Modes de difficulté</span></div><div class="ency-grid" style="margin-bottom:8px">' + diffCards + "</div>" +
+        '<div class="hud-title"><span>Zones de l’arène</span></div><div class="ency-grid" style="margin-bottom:8px">' + themeCards + "</div>" +
+        '<div class="hud-title"><span>Paliers Classé (Ranked)</span></div><div style="display:flex;flex-wrap:wrap;gap:6px">' + rankCards + "</div>";
     }
-    grid += "</div>";
 
     subModal.style.display = "flex";
     subModal.innerHTML = '<div class="modal-box">' +
-      '<div class="modal-head"><h3>Encyclopédie</h3><button type="button" class="back" id="mClose">Fermer</button></div>' +
-      tabsHtml + grid +
+      '<div class="modal-head"><h3>Encyclopédie complète</h3><button type="button" class="back" id="mClose">Fermer</button></div>' +
+      tabsHtml + body +
     "</div>";
 
     document.getElementById("mClose").onclick = closeModals;

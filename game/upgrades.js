@@ -64,7 +64,11 @@ function rerollUpgrades(player, lvl) {
 }
 
 function applyUpgrade(room, player, choice) {
-  const uIdx = choice[0];
+  const uIdx = Array.isArray(choice) ? choice[0] : (choice && choice.id);
+  if (typeof uIdx === "number" && uIdx >= 0) {
+    if (!Array.isArray(p.inv)) p.inv = [];
+    p.inv[uIdx] = (Number(p.inv[uIdx]) || 0) + 1;
+  }
   const rarIdx = choice[4] || 0;
   const rar = RARITIES[rarIdx] || RARITIES[0];
   const up = UPGRADES[uIdx];
