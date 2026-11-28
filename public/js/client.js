@@ -7,6 +7,9 @@
     ws: null,
     S: null,
     vis: [],
+    visE: {},
+    visOa: 0,
+    snapElapsed: 0,
     token: "",
     user: null,
     friends: [],
@@ -102,6 +105,8 @@
     openWs: function (onOpenFn) {
       if (App.ws) { try { App.ws.close(); } catch (e) {} }
       App.chatLog = [];
+      App.vis = [];
+      App.visE = {};
       var ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host);
       App.ws = ws;
       ws.onopen = onOpenFn;
@@ -128,7 +133,7 @@
       ws.onclose = function () {
         if (App.ws === ws) {
           var wasInGame = App.S && App.S.st === "play";
-          App.ws = null; App.S = null;
+          App.ws = null; App.S = null; App.vis = []; App.visE = {};
           UI.clearKeys();
           UI.showHome(App, wasInGame ? "Connexion interrompue — clique sur Reprendre." : "Connexion fermée.");
         }
@@ -146,7 +151,7 @@
     },
     leaveRoom: function () {
       if (App.ws) { var old = App.ws; App.ws = null; try { old.close(); } catch (e) {} }
-      App.S = null; App.vis = []; App.tabHeld = false; App.activeGame = null;
+      App.S = null; App.vis = []; App.visE = {}; App.tabHeld = false; App.activeGame = null;
       try {
         localStorage.removeItem("sq-rj-code");
         localStorage.removeItem("sq-rj-key");
@@ -166,8 +171,20 @@
     savedRjKey = localStorage.getItem("sq-rj-key") || "";
   } catch (e) {}
 
-  var lastHp = [], lastE = [];
+  var lastHp = [], lastEHp = {};
+  var snapTime = performance.now();
+  var snapInterval = 0.05;
+
   function onSnapshot(d) {
+    var now = performance.now();
+    var dtSnap = (now - snapTime) / 1000;
+    if (dtSnap > 0.015 && dtSnap < 0.25) {
+      snapInterval = snapInterval * 0.7 + dtSnap * 0.3;
+    }
+    snapTime = now;
+    App.snapElapsed = 0;
+    App.visOa = d.oa || 0;
+
     if (d.lb) App.lb = d.lb;
     if (d.code && App.urlRoom !== d.code) {
       App.urlRoom = d.code;
@@ -229,20 +246,53 @@
       if (window.SoundFX) SoundFX.kill(evType === 4);
     });
 
+    // Mise à jour cibles d'interpolation des joueurs
+    if (App.vis.length > d.p.length) App.vis.length = d.p.length;
     d.p.forEach(function (p, i) {
       if (lastHp[i] !== undefined && p[2] < lastHp[i]) {
         if (i === d.me) Render.FX.shake = 6;
         if (App.vis[i]) Render.addFloat(App.vis[i].x, App.vis[i].y - 16, "-" + Math.ceil(lastHp[i] - p[2]), "#d94e4e");
       }
       lastHp[i] = p[2];
-    });
 
-    d.E.forEach(function (e, idx) {
-      if (lastE[idx] && e[3] < lastE[idx][3]) {
-        Render.FX.flashE[e[2] + "_" + Math.round(e[0] / 25) + "_" + Math.round(e[1] / 25)] = 0.07;
+      var v = App.vis[i];
+      if (!v) {
+        App.vis[i] = { x: p[0], y: p[1], sx: p[0], sy: p[1], tx: p[0], ty: p[1], vx: 0, vy: 0, recoil: 0, sc: p[13] };
+      } else {
+        var jump = Math.hypot(p[0] - v.x, p[1] - v.y);
+        if (jump > 130) {
+          v.x = v.sx = v.tx = p[0];
+          v.y = v.sy = v.ty = p[1];
+        } else {
+          v.sx = v.x;
+          v.sy = v.y;
+          v.tx = p[0];
+          v.ty = p[1];
+        }
+        if (p[13] !== v.sc) {
+          v.sc = p[13];
+          v.recoil = 1;
+        }
       }
     });
-    lastE = d.E;
+
+    // Mise à jour cibles d'interpolation des ennemis par ID
+    var nextVisE = {};
+    var nextEHp = {};
+    d.E.forEach(function (e, idx) {
+      var eid = e[7] !== undefined ? e[7] : ("i_" + idx);
+      var prev = App.visE[eid];
+      var hitFlash = (lastEHp[eid] !== undefined && e[3] < lastEHp[eid]) ? 0.08 : (prev ? prev.flash : 0);
+      nextEHp[eid] = e[3];
+
+      if (!prev || Math.hypot(e[0] - prev.x, e[1] - prev.y) > 120) {
+        nextVisE[eid] = { x: e[0], y: e[1], sx: e[0], sy: e[1], tx: e[0], ty: e[1], flash: hitFlash };
+      } else {
+        nextVisE[eid] = { x: prev.x, y: prev.y, sx: prev.x, sy: prev.y, tx: e[0], ty: e[1], flash: hitFlash };
+      }
+    });
+    App.visE = nextVisE;
+    lastEHp = nextEHp;
 
     if (App.S && d.st === "play" && d.wv > App.S.wv) {
       UI.toast(d.wv === 50 ? "VAGUE FINALE 50 !" : ("Vague " + d.wv), d.wv % 5 === 0 ? "#d94e4e" : "#e5a93c");
@@ -397,33 +447,56 @@
     if (k !== lastIn || ++idle > 10) { lastIn = k; idle = 0; App.send({ t: "in", x: dx, y: dy }); }
   }, 33);
 
-  // --- Boucle de rendu ---
+  // --- Boucle de rendu haute fréquence (60/144 FPS) ---
   var lastFrame = performance.now();
   function loop(now) {
     var dt = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
     var FX = Render.FX;
-    if (!(App.S && App.S.pz)) {
+    var isPaused = Boolean(App.S && App.S.pz);
+
+    if (!isPaused) {
+      App.snapElapsed = Math.min(0.085, (now - snapTime) / 1000);
+      if (App.S && App.S.st === "play") App.visOa += 3.1 * dt;
+
       FX.shake = Math.max(0, FX.shake - dt * 32);
-      for (var fk in FX.flashE) { FX.flashE[fk] -= dt; if (FX.flashE[fk] <= 0) delete FX.flashE[fk]; }
       FX.PA = FX.PA.filter(function (p) { p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt; return p.l > 0; });
       FX.RINGS = FX.RINGS.filter(function (rg) { rg.r += (rg.rm - rg.r) * Math.min(1, dt * 10); rg.l -= dt; return rg.l > 0; });
       FX.FLOATS = FX.FLOATS.filter(function (fl) { fl.y -= 22 * dt; fl.l -= dt; return fl.l > 0; });
     }
+
     if (App.S) {
+      var alpha = isPaused ? 1 : Math.min(1, (now - snapTime) / Math.max(25, snapInterval * 1000));
+
       for (var i = 0; i < App.S.p.length; i++) {
         var p = App.S.p[i];
-        if (!App.vis[i]) App.vis[i] = { x: p[0], y: p[1], vx: 0, vy: 0, recoil: 0, sc: p[13] };
         var v = App.vis[i];
-        v.vx = (p[0] - v.x) * 0.5; v.vy = (p[1] - v.y) * 0.5;
-        v.x += v.vx; v.y += v.vy;
+        if (!v) continue;
+        var nx = v.sx + (v.tx - v.sx) * alpha;
+        var ny = v.sy + (v.ty - v.sy) * alpha;
+        v.vx = (nx - v.x) / Math.max(0.008, dt);
+        v.vy = (ny - v.y) / Math.max(0.008, dt);
+        v.x = nx;
+        v.y = ny;
         v.recoil = Math.max(0, (v.recoil || 0) - dt * 8);
-        if (p[13] !== v.sc) { v.sc = p[13]; v.recoil = 1; }
+
         var T = FX.TR[i];
-        if (App.S.st === "play" && !p[4] && !App.S.pz) { T.push({ x: v.x, y: v.y }); if (T.length > 14) T.shift(); }
-        else if (p[4]) T.length = 0;
+        if (App.S.st === "play" && !p[4] && !isPaused) {
+          T.push({ x: v.x, y: v.y });
+          if (T.length > 14) T.shift();
+        } else if (p[4]) {
+          T.length = 0;
+        }
+      }
+
+      for (var eid in App.visE) {
+        var ve = App.visE[eid];
+        ve.x = ve.sx + (ve.tx - ve.sx) * alpha;
+        ve.y = ve.sy + (ve.ty - ve.sy) * alpha;
+        if (!isPaused && ve.flash > 0) ve.flash = Math.max(0, ve.flash - dt);
       }
     }
+
     Render.drawFrame(ctx, App, now / 1000);
     requestAnimationFrame(loop);
   }

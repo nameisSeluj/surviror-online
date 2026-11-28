@@ -496,10 +496,10 @@ function buildSnapshot(r, leaderboard) {
       R(p.S.frostR), p.st.kills, p.rank, p.S.drone,
       R(p.S.orbRad || 62), R((p.S.orbSize || 1.0) * 100) / 100, p.disconnected ? 1 : 0
     ]),
-    E: r.E.map(e => [R(e.x), R(e.y), e.k, R(e.hp / e.mh * 100), e.bk || 0, (e.dash > 0 || e.windup > 0 || e.spiral > 0) ? 1 : 0, e.slow > 0 ? 1 : 0]),
+    E: r.E.map(e => [R(e.x), R(e.y), e.k, R(e.hp / e.mh * 100), e.bk || 0, (e.dash > 0 || e.windup > 0 || e.spiral > 0) ? 1 : 0, e.slow > 0 ? 1 : 0, e.id]),
     B: r.B.map(x => [R(x.x), R(x.y), R(x.vx), R(x.vy), x.o, x.hv || 0]),
     G: r.G.map(g => [R(g.x), R(g.y)]),
-    X: r.X.map(x => [R(x.x), R(x.y)]),
+    X: r.X.map(x => [R(x.x), R(x.y), R(x.vx || 0), R(x.vy || 0)]),
     oa: R(r.t * 310) / 100, ev: r.ev
   };
   r.ev = [];

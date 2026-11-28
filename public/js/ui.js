@@ -6,6 +6,8 @@ window.UI = (function () {
   var tt = document.getElementById("tt");
   var tabModal = document.getElementById("tabModal");
   var subModal = document.getElementById("subModal");
+  if (subModal) subModal.style.zIndex = "1000";
+  if (tabModal) tabModal.style.zIndex = "950";
 
   var lobbyKey = "", endKey = "", leftKey = "", rightKey = "", pickKey = "", pauseKey = "";
   var listeningAction = null;
@@ -512,32 +514,37 @@ window.UI = (function () {
     var myCl = classes[mySk] || { name: "Recrue", bonus: "" };
 
     var invHtml = '<div class="hud-sec"><div class="hud-title"><span>Inventaire bonus (' + invData.total + ')</span><span>' + esc(myCl.name) + "</span></div>" +
-      '<div class="inv-wrap" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">' +
-      '<div class="inv-lbl" style="width:100%"><img src="' + Sprites.getSkinDataUrl(mySk, d.me) + '" alt=""><span>' + esc(myCl.bonus) + "</span></div>";
+   '<div class="inv-wrap" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">' +
+   '<div class="inv-lbl" style="width:100%"><img src="' + Sprites.getSkinDataUrl(mySk, d.me) + '" alt=""><span>' + esc(myCl.bonus) + "</span></div>" +
+   (invData.items.length === 0 && !(d.cmb && d.cmb.length) && !(d.sup && d.sup.length)
+     ? '<span style="font-size:.67rem;color:var(--muted)">Aucun bonus choisi (gagne un niveau)</span>'
+     : "");
 
-    (d.sup || []).forEach(function (it) {
-      if (supers[it.id]) invHtml += '<span class="inv-sup">✦ ' + esc(supers[it.id].name) + "</span>";
-    });
-    (d.cmb || []).forEach(function (it) {
-      if (combos[it.id]) invHtml += '<span class="inv-cmb">★ ' + esc(combos[it.id].name) + " N." + it.lvl + "</span>";
-    });
-    invData.items.forEach(function (it) {
-      var up = upgrades[it.idx];
-      var label = up ? (up.short || up.name || ("Bonus #" + (it.idx + 1))) : ("Bonus #" + (it.idx + 1));
-      var icon = (Sprites.UP_IMGS && Sprites.UP_IMGS[it.idx]) ? '<img src="' + Sprites.UP_IMGS[it.idx] + '" alt="">' : "";
-      invHtml += '<span class="inv-item">' + icon + esc(label) + " <em>×" + it.cnt + "</em></span>";
-    });
-    invHtml += "</div></div>";
+ (d.sup || []).forEach(function (it) {
+   if (supers[it.id]) invHtml += '<span class="inv-sup">✦ ' + esc(supers[it.id].name) + "</span>";
+ });
+ (d.cmb || []).forEach(function (it) {
+   if (combos[it.id]) invHtml += '<span class="inv-cmb">★ ' + esc(combos[it.id].name) + " N." + it.lvl + "</span>";
+ });
+ invData.items.forEach(function (it) {
+   var up = upgrades[it.idx];
+   var label = up ? (up.short || up.name || ("Bonus #" + (it.idx + 1))) : ("Bonus #" + (it.idx + 1));
+   var icon = (Sprites.UP_IMGS && Sprites.UP_IMGS[it.idx]) ? '<img src="' + Sprites.UP_IMGS[it.idx] + '" alt="">' : "";
+   invHtml += '<span class="inv-item">' + icon + esc(label) + " <em>×" + it.cnt + "</em></span>";
+ });
+ invHtml += "</div></div>";
 
-    var dashCd = me ? Math.ceil(me[9] || 0) : 0;
-    var actHtml = '<div class="hud-sec"><div class="hud-actions">' +
-      '<button type="button" data-act="tab">Stats [Tab]</button>' +
-      '<button type="button" data-act="pause">Pause</button>' +
-      '<button type="button" data-act="settings">Réglages</button>' +
-      '<button type="button" data-act="dash">' + (dashCd > 0 ? "Dash (" + dashCd + "s)" : "Esquive") + "</button>" +
-    "</div></div>";
+ var dashCd = me ? Math.ceil(me[9] || 0) : 0;
+ var actHtml = '<div class="hud-sec"><div class="hud-actions">' +
+   '<button type="button" data-act="tab">Stats [Tab]</button>' +
+   '<button type="button" data-act="pause">Pause</button>' +
+   '<button type="button" data-act="settings">Réglages</button>' +
+   '<button type="button" data-act="dash">' + (dashCd > 0 ? "Dash (" + dashCd + "s)" : "Esquive") + "</button>" +
+ "</div></div>";
 
-    leftHud.innerHTML = infoHtml + squadHtml + invHtml + actHtml;
+ leftHud.innerHTML = infoHtml + squadHtml + invHtml + actHtml;
+ var secs = leftHud.querySelectorAll(".hud-sec");
+ for (var s = 0; s < secs.length; s++) secs[s].style.flexShrink = "0";
 
     var btns = leftHud.querySelectorAll("button[data-act]");
     for (var b = 0; b < btns.length; b++) {

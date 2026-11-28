@@ -37,12 +37,10 @@ window.Render = (function () {
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
 
-  function drawEnemy(ctx, e, a, tt, paused) {
-    var x = e[0], y = e[1], k = e[2], bk = e[4] || 0, charging = e[5] || 0, slowed = e[6] || 0;
+  function drawEnemy(ctx, e, x, y, hit, a, tt, paused) {
+    var k = e[2], bk = e[4] || 0, charging = e[5] || 0, slowed = e[6] || 0;
     var r = k === 4 ? (bk === 4 ? 36 : (bk === 3 ? 34 : (bk === 1 ? 26 : 31))) : (Sprites.ER[k] || 11);
     var c = k === 4 ? Sprites.BOSS_COLS[bk] : (Sprites.EC[k] || "#c94a4a");
-    var key = k + "_" + Math.round(x / 25) + "_" + Math.round(y / 25);
-    var hit = FX.flashE[key] > 0;
     var step = paused ? 0 : Math.sin(tt * ((k === 1 || k === 6 || charging) ? 22 : 12) + x * 0.09);
 
     ctx.fillStyle = "rgba(8,6,5,.48)";
@@ -76,12 +74,12 @@ window.Render = (function () {
     }
   }
 
-  function drawPlayer(ctx, S, p, i, v, aimAngle, tt, pName) {
+  function drawPlayer(ctx, S, visOa, p, i, v, aimAngle, tt, pName) {
     var c = Sprites.CO[i % 6], cd = Sprites.CO_DARK[i % 6], T = FX.TR[i];
     var skin = p[16] || 0, frostR = p[18] || 0, drones = p[21] || 0;
     var orbRad = p[22] || 62, orbSize = p[23] || 1.0, isDc = p[24] === 1;
     var spd2 = (v.vx || 0) * (v.vx || 0) + (v.vy || 0) * (v.vy || 0);
-    var bob = S.pz ? 0 : Math.sin(tt * 15 + i) * 2.2 * Math.min(1, spd2 / 36);
+    var bob = S.pz ? 0 : Math.sin(tt * 15 + i) * 2.2 * Math.min(1, spd2 / 14000);
 
     if (p[4]) {
       var revBy = p[17] || 0;
@@ -157,7 +155,7 @@ window.Render = (function () {
       ctx.beginPath(); ctx.arc(v.x, v.y, orbRad, 0, TAU); ctx.stroke();
 
       for (var q = 0; q < p[10]; q++) {
-        var oa = S.oa * ospd + q * TAU / p[10];
+        var oa = visOa * ospd + q * TAU / p[10];
         var bx = v.x + Math.cos(oa) * orbRad;
         var by = v.y + Math.sin(oa) * orbRad;
 
@@ -219,40 +217,51 @@ window.Render = (function () {
     ctx.globalAlpha = 1;
 
     if (S && S.st !== "lobby") {
+      var snapDt = S.pz ? 0 : (App.snapElapsed || 0);
       var gemImg = Sprites.getGemSprite();
       S.G.forEach(function (g) { ctx.drawImage(gemImg, g[0] - 8, g[1] - 9 + (S.pz ? 0 : Math.sin(tt * 4.5 + g[0]) * 2)); });
 
-      S.E.forEach(function (e) {
+      S.E.forEach(function (e, idx) {
+        var eid = e[7] !== undefined ? e[7] : ("i_" + idx);
+        var ve = App.visE && App.visE[eid];
+        var ex = ve ? ve.x : e[0];
+        var ey = ve ? ve.y : e[1];
+        var hit = ve ? (ve.flash > 0) : false;
+
         var ang = 0, nd = 1e12;
         for (var j = 0; j < S.p.length; j++) {
           if (S.p[j][4] || !App.vis[j]) continue;
-          var dx = App.vis[j].x - e[0], dy = App.vis[j].y - e[1], d2 = dx * dx + dy * dy;
+          var dx = App.vis[j].x - ex, dy = App.vis[j].y - ey, d2 = dx * dx + dy * dy;
           if (d2 < nd) { nd = d2; ang = Math.atan2(dy, dx); }
         }
-        drawEnemy(ctx, e, ang, tt, S.pz);
+        drawEnemy(ctx, e, ex, ey, hit, ang, tt, S.pz);
       });
 
-      // Projectiles joueurs avec halo lumineux
+      // Projectiles joueurs extrapolés en temps réel
       S.B.forEach(function (b) {
+        var bx = b[0] + b[2] * snapDt;
+        var by = b[1] + b[3] * snapDt;
         ctx.strokeStyle = "#120d0a"; ctx.lineWidth = b[5] ? 6.5 : 5; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(b[0] - b[2] * 0.034, b[1] - b[3] * 0.034); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(bx - b[2] * 0.034, by - b[3] * 0.034); ctx.lineTo(bx, by); ctx.stroke();
         ctx.strokeStyle = Sprites.CO[b[4] % 6]; ctx.lineWidth = b[5] ? 3.8 : 2.5;
-        ctx.beginPath(); ctx.moveTo(b[0] - b[2] * 0.034, b[1] - b[3] * 0.034); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(bx - b[2] * 0.034, by - b[3] * 0.034); ctx.lineTo(bx, by); ctx.stroke();
       });
 
-      // Projectiles ennemis haute visibilité
+      // Projectiles ennemis extrapolés en temps réel
       var pulse = 1 + Math.sin(tt * 16) * 0.14;
       S.X.forEach(function (xb) {
+        var xx = xb[0] + (xb[2] || 0) * snapDt;
+        var xy = xb[1] + (xb[3] || 0) * snapDt;
         ctx.fillStyle = "rgba(255, 46, 85, 0.34)";
-        ctx.beginPath(); ctx.arc(xb[0], xb[1], 10.5 * pulse, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(xx, xy, 10.5 * pulse, 0, TAU); ctx.fill();
 
         ctx.fillStyle = "#ff2e55";
         ctx.strokeStyle = "#fff3b0";
         ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(xb[0], xb[1], 5.6, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(xx, xy, 5.6, 0, TAU); ctx.fill(); ctx.stroke();
 
         ctx.fillStyle = "#ffffff";
-        ctx.beginPath(); ctx.arc(xb[0], xb[1], 2.3, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(xx, xy, 2.3, 0, TAU); ctx.fill();
       });
 
       (S.lks || []).forEach(function (pair) {
@@ -267,8 +276,15 @@ window.Render = (function () {
       S.p.forEach(function (p, pi) {
         var v = App.vis[pi]; if (!v) return;
         var aim = 0, nd2 = 1e12;
-        S.E.forEach(function (e) { var d2 = (e[0] - v.x) * (e[0] - v.x) + (e[1] - v.y) * (e[1] - v.y); if (d2 < nd2) { nd2 = d2; aim = Math.atan2(e[1] - v.y, e[0] - v.x); } });
-        drawPlayer(ctx, S, p, pi, v, aim, tt, App.pName(pi));
+        S.E.forEach(function (e, eIdx) {
+          var eid = e[7] !== undefined ? e[7] : ("i_" + eIdx);
+          var ve = App.visE && App.visE[eid];
+          var ex = ve ? ve.x : e[0];
+          var ey = ve ? ve.y : e[1];
+          var d2 = (ex - v.x) * (ex - v.x) + (ey - v.y) * (ey - v.y);
+          if (d2 < nd2) { nd2 = d2; aim = Math.atan2(ey - v.y, ex - v.x); }
+        });
+        drawPlayer(ctx, S, App.visOa || S.oa, p, pi, v, aim, tt, App.pName(pi));
       });
 
       FX.PA.forEach(function (pt) { ctx.globalAlpha = Math.max(0, pt.l / pt.ml); ctx.fillStyle = pt.c; ctx.fillRect(pt.x - pt.sz / 2, pt.y - pt.sz / 2, pt.sz, pt.sz); });
