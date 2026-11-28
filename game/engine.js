@@ -397,11 +397,11 @@ function tickRoom(r, onVictory) {
 
   const live = pl.filter(p => !p.down);
   for (const p of live) if (p.S.orb > 0) {
-    const orbRad = p.S.orbRad || 62;
-    const hitPad = 10 * (p.S.orbSize || 1.0);
-    const bladeDmg = 1.45 * getEffectiveDmgMult(p) * (p.S.orbDmgMult || 1.0);
+    const orbRad = Math.min(115, p.S.orbRad || 58);
+    const hitPad = 8 * (p.S.orbSize || 1.0);
+    const bladeDmg = 0.90 * getEffectiveDmgMult(p) * (p.S.orbDmgMult || 1.0);
     for (let k = 0; k < p.S.orb; k++) {
-      const a = r.t * 3.1 * p.S.orbSpd + k * TAU / p.S.orb;
+      const a = r.t * 2.5 * p.S.orbSpd + k * TAU / p.S.orb;
       const bx = p.x + Math.cos(a) * orbRad;
       const by = p.y + Math.sin(a) * orbRad;
       for (const e of r.E) if (!(e.bc > 0) && e.hp > 0) {
@@ -409,7 +409,7 @@ function tickRoom(r, onVictory) {
         if (dist2(e.x, e.y, bx, by) < rad * rad) {
           const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
           hitEnemy(r, e, isCrit ? bladeDmg * p.S.critMult : bladeDmg, p.i, isCrit);
-          e.bc = 0.24;
+          e.bc = 0.30;
         }
       }
     }

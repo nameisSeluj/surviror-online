@@ -178,12 +178,12 @@ const UPGRADES = [
   },
   {
     id: 7, short: "Lames",
-    desc: m => `+${Math.max(1, Math.floor(m))} lame(s), portée +5 px et +15 % dégâts`,
+    desc: m => `+${Math.max(1, Math.floor(m))} lame(s), portée +3 px et +8 % dégâts`,
     apply: (s, m) => {
       s.orb += Math.max(1, Math.floor(m));
-      s.orbRad += 5;
-      s.orbSize += 0.08 * m;
-      s.orbDmgMult *= 1 + 0.15 * m;
+      s.orbRad += 3;
+      s.orbSize += 0.04 * m;
+      s.orbDmgMult *= 1 + 0.08 * m;
     }
   },
   {
@@ -243,43 +243,35 @@ const UPGRADES = [
 
 const COMBOS = [
   {
-    id: 0, name: "Mitrailleuse lourde", req: [0, 1],
-    desc: "+18 % cadence et +10 % dégâts (plafonné à +30 % dégâts bonus)",
-    apply: (s, lvl) => {
-      s.rate *= 1.18;
-      if (lvl <= 3) s.dmg *= 1.10;
-    }
-  },
-  {
     id: 1, name: "Tempête de lames", req: [7, 1],
-    desc: "+2 lames, orbite +14 px, rotation +30 % et dégâts lames ×1,45",
+    desc: "+1 lame, orbite +8 px, rotation +18 % et dégâts lames ×1,2",
     apply: s => {
-      s.orb += 2;
-      s.orbRad += 14;
-      s.orbSize += 0.18;
-      s.orbSpd *= 1.30;
-      s.orbDmgMult *= 1.45;
+      s.orb += 1;
+      s.orbRad += 8;
+      s.orbSize += 0.10;
+      s.orbSpd *= 1.18;
+      s.orbDmgMult *= 1.20;
     }
   },
   {
     id: 2, name: "Lames spectrales", req: [7, 3],
-    desc: "+1 lame élargie (+16 px portée, taille +22 %) et dégâts lames ×1,5",
+    desc: "+1 lame (+10 px portée, taille +12 %) et dégâts lames ×1,25",
     apply: s => {
       s.orb += 1;
-      s.orbRad += 16;
-      s.orbSize += 0.22;
-      s.orbDmgMult *= 1.50;
+      s.orbRad += 10;
+      s.orbSize += 0.12;
+      s.orbDmgMult *= 1.25;
     }
   },
   {
     id: 3, name: "Faucheuse sanglante", req: [7, 9],
-    desc: "Lames critiques (+12 px portée, taille +15 %), +12 % crit et dégâts lames ×1,35",
+    desc: "Lames critiques (+8 px portée, taille +8 %), +10 % crit et dégâts lames ×1,15",
     apply: s => {
-      s.orbRad += 12;
-      s.orbSize += 0.15;
-      s.orbDmgMult *= 1.35;
-      s.crit = Math.min(0.90, s.crit + 0.12);
-      s.critMult += 0.30;
+      s.orbRad += 8;
+      s.orbSize += 0.08;
+      s.orbDmgMult *= 1.15;
+      s.crit = Math.min(0.90, s.crit + 0.10);
+      s.critMult += 0.25;
     }
   },
   {
@@ -382,13 +374,13 @@ const SUPER_COMBOS = [
   },
   {
     id: 11, name: "Vortex d'acier divin", req: [1, 2],
-    desc: "+2 lames géantes, orbite +20 px, taille +28 % et dégâts lames ×1,75",
-    apply: s => { s.orb += 2; s.orbRad += 20; s.orbSize += 0.28; s.orbSpd *= 1.25; s.orbDmgMult *= 1.75; }
+    desc: "+1 lame, orbite +12 px, taille +15 % et dégâts lames ×1,35",
+    apply: s => { s.orb += 1; s.orbRad += 12; s.orbSize += 0.15; s.orbSpd *= 1.15; s.orbDmgMult *= 1.35; }
   },
   {
     id: 12, name: "Danse macabre", req: [1, 3],
-    desc: "+2 lames, rotation +35 %, +16 % crit et dégâts lames ×1,6",
-    apply: s => { s.orb += 2; s.orbSpd *= 1.35; s.orbSize += 0.18; s.orbDmgMult *= 1.6; s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.4; }
+    desc: "+1 lame, rotation +20 %, +12 % crit et dégâts lames ×1,3",
+    apply: s => { s.orb += 1; s.orbSpd *= 1.20; s.orbSize += 0.10; s.orbDmgMult *= 1.30; s.crit = Math.min(0.90, s.crit + 0.12); s.critMult += 0.30; }
   },
   {
     id: 13, name: "Maëlstrom tranchant", req: [1, 4],
@@ -432,8 +424,8 @@ const SUPER_COMBOS = [
   },
   {
     id: 21, name: "Moissonneuse d'âmes", req: [2, 3],
-    desc: "+1 lame (+20 px portée, taille +25 %), +16 % crit, +4 % vol de vie et dégâts lames ×1,65",
-    apply: s => { s.orb += 1; s.orbRad += 20; s.orbSize += 0.25; s.orbDmgMult *= 1.65; s.crit = Math.min(0.90, s.crit + 0.16); s.lifesteal += 0.04; }
+    desc: "+1 lame (+12 px portée, taille +14 %), +12 % crit, +3 % vol de vie et dégâts lames ×1,3",
+    apply: s => { s.orb += 1; s.orbRad += 12; s.orbSize += 0.14; s.orbDmgMult *= 1.30; s.crit = Math.min(0.90, s.crit + 0.12); s.lifesteal += 0.03; }
   },
   {
     id: 22, name: "Tempête astrale", req: [2, 4],
