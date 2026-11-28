@@ -241,48 +241,50 @@ window.UI = (function () {
     var upgrades = App.ency.upgrades || [];
     var combos = App.ency.combos || [];
     var supers = App.ency.super_combos || [];
+    var diffs = App.ency.difficulties || {};
 
     var curTheme = themes[d.th || 0] || { name: "Arène de Braises", accent: "#e5a93c" };
-    var curRk = ranks[d.myRank || 0] || { name: "Bronze", target: 1440 };
-    var nextRk = ranks[Math.min(ranks.length - 1, (d.myRank || 0) + 1)] || curRk;
-    var timeOk = d.tm <= nextRk.target;
+    var curDiff = diffs[d.diff || "medium"] || { name: "Medium", col: "#e5a93c" };
+    var curRk = ranks[d.myRank || 0] || { name: "Non classé" };
 
-    var key = Math.floor(d.tm) + "|" + d.th + "|" + d.k + "|" + JSON.stringify(d.p) + "|" + JSON.stringify(d.inv) + "|" + JSON.stringify(d.cmb) + "|" + JSON.stringify(d.sup);
+    var sqSig = d.p.map(function (p) {
+      return Math.ceil(p[2]) + "/" + p[3] + "_" + p[4] + "_" + p[16] + "_" + (p[19] || 0) + "_" + Math.ceil(p[9] || 0) + "_" + (p[24] || 0);
+    }).join(";");
+    var key = Math.floor(d.tm) + "|" + d.th + "|" + d.k + "|" + (d.rr || 0) + "|" + d.flk + "|" + sqSig + "|" + JSON.stringify(d.inv) + "|" + JSON.stringify(d.cmb) + "|" + JSON.stringify(d.sup);
     if (key === leftKey) return;
     leftKey = key;
 
-    // 1. Bloc Salle & Chrono
+    var activeInput = document.getElementById("gameChatIn");
+    var draftChat = activeInput ? activeInput.value : "";
+    var hadFocus = activeInput && document.activeElement === activeInput;
+
     var infoHtml = '<div class="hud-sec">' +
-      '<div class="hud-title"><span>Salle ' + esc(d.code) + "</span><span>" + esc(curRk.name) + "</span></div>" +
+      '<div class="hud-title"><span>Salle ' + esc(d.code) + ' · <span style="color:' + curDiff.col + '">' + esc(curDiff.name) + '</span></span><span>' + esc(curRk.name) + "</span></div>" +
       '<div class="map-pill" style="border-color:' + curTheme.accent + ';color:' + curTheme.accent + '"><span>' + esc(curTheme.name) + '</span><small style="color:var(--muted)">Boss : ' + esc(curTheme.boss || "") + "</small></div>" +
-      '<div style="display:flex;justify-content:space-between;font-size:.73rem">' +
-        '<span>Chrono : <b style="color:' + (timeOk ? "#59b878" : "#e05656") + '">' + App.fmt(d.tm) + "</b></span>" +
-        '<span>Cible : <b>' + App.fmt(nextRk.target) + "</b></span>" +
-      "</div>" +
-      '<div style="display:flex;justify-content:space-between;font-size:.71rem;color:#cbbba6">' +
-        '<span>Kills totaux : <b>' + d.k + "</b></span>" +
-        '<span>Relances : <b style="color:var(--gold)">' + (d.rr || 0) + "</b></span>" +
+      '<div style="display:flex;justify-content:space-between;font-size:.72rem">' +
+        '<span>Chrono : <b style="color:#ffd166">' + App.fmt(d.tm) + "</b></span>" +
+        '<span>Kills : <b>' + d.k + '</b> · Relances : <b style="color:var(--gold)">' + (d.rr || 0) + "</b></span>" +
       "</div>" +
     "</div>";
 
-    // 2. Bloc Escouade (PV, état, kills)
     var squadHtml = '<div class="hud-sec"><div class="hud-title"><span>Escouade (' + d.n + "/6)</span><span>" + (d.flk ? "Lien ×2" : "") + "</span></div>";
     d.p.forEach(function (p, i) {
       var isMe = i === d.me;
       var down = p[4];
+      var isDc = p[24] === 1;
       var hpPct = Math.max(0, Math.min(100, (p[2] / p[3]) * 100));
       var cl = classes[p[16] || 0] || { name: "" };
       var barCol = down ? "#5c5349" : Sprites.CO[i % 6];
-      squadHtml += '<div class="sq-card' + (isMe ? " me" : "") + (down ? " down" : "") + '">' +
+      var stateTxt = isDc ? "DÉCO" : (down ? "À TERRE" : Math.ceil(p[2]) + "/" + p[3]);
+      squadHtml += '<div class="sq-card' + (isMe ? " me" : "") + (down ? " down" : "") + (isDc ? " dc" : "") + '">' +
         '<div class="sq-top"><div class="sq-who"><img src="' + Sprites.getSkinDataUrl(p[16] || 0, i) + '" alt=""><b>' + esc(App.pName(i)) + "</b></div>" +
-        '<span style="font-weight:800;font-size:.69rem">' + (down ? "À TERRE" : Math.ceil(p[2]) + "/" + p[3]) + "</span></div>" +
+        '<span style="font-weight:800;font-size:.68rem">' + stateTxt + "</span></div>" +
         '<div class="sq-bar"><div class="sq-fill" style="width:' + hpPct + "%;background:" + barCol + '"></div></div>' +
         '<div class="sq-sub"><span>' + esc(cl.name) + '</span><span>Kills : <b style="color:var(--text)">' + (p[19] || 0) + "</b></span></div>" +
       "</div>";
     });
     squadHtml += "</div>";
 
-    // 3. Bloc Inventaire & Synergies
     var me = d.p[d.me];
     var mySk = me ? (me[16] || 0) : App.selectedSkin;
     var myCl = classes[mySk] || { name: "Recrue", bonus: "" };
@@ -303,15 +305,38 @@ window.UI = (function () {
     });
     invHtml += "</div></div>";
 
-    // 4. Boutons rapides hors du canvas
-    var dashCd = me ? me[9] : 0;
+    var chatHtml = '<div class="hud-sec"><div class="hud-title"><span>Chat Escouade</span><span>[Entrée]</span></div>' +
+      '<div class="chat-box"><div class="chat-log">' + formatChatLines(App) + "</div>" +
+      '<form class="chat-form" id="gameChatForm"><input id="gameChatIn" maxlength="140" placeholder="Écrire…" value="' + esc(draftChat) + '"><button type="submit">OK</button></form>' +
+      "</div></div>";
+
+    var dashCd = me ? Math.ceil(me[9] || 0) : 0;
     var actHtml = '<div class="hud-sec"><div class="hud-actions">' +
       '<button type="button" data-act="tab">Stats [Tab]</button>' +
-      '<button type="button" data-act="pause">Pause [P]</button>' +
-      '<button type="button" class="full-w" data-act="dash">' + (dashCd > 0 ? "Esquive (" + dashCd.toFixed(1) + "s)" : "Esquive [Espace]") + "</button>" +
+      '<button type="button" data-act="pause">Pause</button>' +
+      '<button type="button" data-act="settings">Réglages</button>' +
+      '<button type="button" data-act="dash">' + (dashCd > 0 ? "Dash (" + dashCd + "s)" : "Esquive") + "</button>" +
     "</div></div>";
 
-    leftHud.innerHTML = infoHtml + squadHtml + invHtml + actHtml;
+    leftHud.innerHTML = infoHtml + squadHtml + invHtml + chatHtml + actHtml;
+    renderChat(App);
+
+    var gForm = document.getElementById("gameChatForm");
+    if (gForm) {
+      gForm.onsubmit = function (e) {
+        e.preventDefault();
+        var inp = document.getElementById("gameChatIn");
+        if (inp && inp.value.trim()) {
+          App.send({ t: "chat", m: inp.value.trim() });
+          inp.value = "";
+        }
+        if (inp) inp.blur();
+      };
+    }
+    if (hadFocus) {
+      var restored = document.getElementById("gameChatIn");
+      if (restored) restored.focus();
+    }
   }
 
   // --- HUD externe droite : Tableau de toutes les statistiques modifiées ---

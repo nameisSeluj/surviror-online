@@ -80,13 +80,14 @@ window.Render = (function () {
     var c = Sprites.CO[i % 6], cd = Sprites.CO_DARK[i % 6], T = FX.TR[i];
     var skin = p[16] || 0, frostR = p[18] || 0, drones = p[21] || 0;
     var orbRad = p[22] || 62, orbSize = p[23] || 1.0, isDc = p[24] === 1;
-    var bob = S.pz ? 0 : Math.sin(tt * 15 + i) * 2.2 * Math.min(1, Math.hypot(v.vx || 0, v.vy || 0) / 6);
+    var spd2 = (v.vx || 0) * (v.vx || 0) + (v.vy || 0) * (v.vy || 0);
+    var bob = S.pz ? 0 : Math.sin(tt * 15 + i) * 2.2 * Math.min(1, spd2 / 36);
 
     if (p[4]) {
       var revBy = p[17] || 0;
-      ctx.strokeStyle = revBy > 1 ? "rgba(89,184,120,.55)" : "rgba(240,230,214,.25)";
-      ctx.lineWidth = 2; ctx.setLineDash([4, 5]);
-      ctx.beginPath(); ctx.arc(v.x, v.y, 62, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = revBy > 1 ? "rgba(89,184,120,.45)" : "rgba(240,230,214,.20)";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(v.x, v.y, 62, 0, TAU); ctx.stroke();
       ctx.strokeStyle = revBy > 1 ? "#59b878" : c; ctx.lineWidth = 3.5;
       ctx.beginPath(); ctx.arc(v.x, v.y, 21, -1.57, -1.57 + TAU * p[5] / 2.2); ctx.stroke();
       ctx.fillStyle = "#5c5349"; ctx.strokeStyle = "#120d0a"; ctx.lineWidth = 2.5;
@@ -96,17 +97,11 @@ window.Render = (function () {
       return;
     }
 
-    // Aura de givre cristalline
     if (frostR > 0) {
-      var fg = ctx.createRadialGradient(v.x, v.y, frostR * 0.2, v.x, v.y, frostR);
-      fg.addColorStop(0, "rgba(124,232,255,0.02)");
-      fg.addColorStop(1, "rgba(124,232,255,0.14)");
-      ctx.fillStyle = fg;
+      ctx.fillStyle = "rgba(124,232,255,0.09)";
       ctx.beginPath(); ctx.arc(v.x, v.y, frostR, 0, TAU); ctx.fill();
-      ctx.strokeStyle = "rgba(124,232,255,.35)"; ctx.lineWidth = 1.6;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath(); ctx.arc(v.x, v.y, frostR, tt * 0.4, tt * 0.4 + TAU); ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(124,232,255,0.34)"; ctx.lineWidth = 1.6;
+      ctx.stroke();
     }
 
     if (p[6]) {
@@ -114,8 +109,8 @@ window.Render = (function () {
       ctx.beginPath(); ctx.arc(v.x, v.y, 17 + Math.sin(tt * 14) * 1.5, 0, TAU); ctx.stroke();
     }
     if (i === S.me) {
-      ctx.strokeStyle = "rgba(240,230,214,.09)"; ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
-      ctx.beginPath(); ctx.arc(v.x, v.y, p[8], 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(240,230,214,.08)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(v.x, v.y, p[8], 0, TAU); ctx.stroke();
     }
 
     for (var k = 0; k < T.length; k += 2) {
@@ -154,7 +149,6 @@ window.Render = (function () {
       ctx.fillStyle = "#66f7ff"; ctx.beginPath(); ctx.arc(v.x, dy, 2, 0, TAU); ctx.fill();
     }
 
-    // Lames orbitales géantes et éloignées avec traînée lumineuse
     if (p[10]) {
       var ospd = p[14] || 1;
       var bigBlade = orbSize > 1.25;
@@ -167,7 +161,6 @@ window.Render = (function () {
         var bx = v.x + Math.cos(oa) * orbRad;
         var by = v.y + Math.sin(oa) * orbRad;
 
-        // Arc de traînée derrière la lame
         ctx.strokeStyle = bigBlade ? "rgba(255, 159, 28, 0.45)" : "rgba(255, 255, 255, 0.25)";
         ctx.lineWidth = 4 * orbSize;
         ctx.beginPath();

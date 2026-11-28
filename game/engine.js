@@ -61,7 +61,7 @@ function createPlayer(ws, i, profile) {
     elo: profile.elo || 0,
     eloDelta: 0,
     x: W / 2 + sp[0], y: H / 2 + sp[1], r: 11,
-    down: 0, rev: 0, revBy: 0, inv: 0,
+    down: 0, rev: 0, revBy: 0, invT: 0,
     dx: 0, dy: 0, cd: 0, droneCd: 0.6, dc: 0, dsh: 0,
     pend: 0, ch: null, pickTimer: 0, rerolls: 2,
     sc: 0, frostPulses: 0, linked: 0, lsBank: 10,
@@ -99,7 +99,7 @@ function damagePlayer(r, p, rawDmg) {
   const totalRed = Math.min(0.78, (p.S.armor || 0) + linkRed);
   const dmg = rawDmg * (1 - totalRed);
   p.S.hp -= dmg;
-  p.inv = 0.75;
+  p.invT = 0.75;
   p.st.taken += dmg;
   if (p.i !== undefined) r.ev.push([Math.round(p.x), Math.round(p.y), 11, p.i]);
   if (p.S.hp <= 0) {
@@ -118,7 +118,7 @@ function getEffectiveDmgMult(p) {
 function autoPickChoice(r, p) {
   if (!p.ch || !p.ch.length) return;
   applyUpgrade(r, p, p.ch[0]);
-  p.inv = Math.max(p.inv, 0.6);
+  p.invT = Math.max(p.invT, 0.6);
   p.pend = Math.max(0, p.pend - 1);
   if (p.pend > 0) offerUpgrades(p, r.lvl);
   else {
@@ -130,7 +130,6 @@ function autoPickChoice(r, p) {
 function tickRoom(r, onVictory) {
   if (r.st !== "play" || !r.pl.length) return;
 
-  // Purge des joueurs déconnectés depuis plus de RECONNECT_GRACE secondes
   const now = Date.now();
   const beforeLen = r.pl.length;
   r.pl = r.pl.filter(p => !p.disconnected || (now - p.disconnectTime < RECONNECT_GRACE * 1000));
@@ -139,13 +138,10 @@ function tickRoom(r, onVictory) {
     if (r.pl.length === 0) return;
   }
 
-  // Décompte automatique de 15 s sur les choix d'améliorations en attente
   for (const p of r.pl) {
     if (p.ch !== null) {
       p.pickTimer -= DT;
-      if (p.pickTimer <= 0) {
-        autoPickChoice(r, p);
-      }
+      if (p.pickTimer <= 0) autoPickChoice(r, p);
     }
   }
 
@@ -187,7 +183,7 @@ function tickRoom(r, onVictory) {
     const sp = 175 * p.S.speed * spdMult * (p.dsh > 0 ? 3.2 : 1);
     p.x = Math.max(p.r, Math.min(W - p.r, p.x + p.dx * k * sp * DT));
     p.y = Math.max(p.r, Math.min(H - p.r, p.y + p.dy * k * sp * DT));
-    p.inv -= DT; p.dsh -= DT; p.dc -= DT;
+    p.invT -= DT; p.dsh -= DT; p.dc -= DT;
     p.S.hp = Math.min(p.S.maxHp, p.S.hp + (p.S.regen + regenBonus) * DT);
     p.lsBank = Math.min(12, p.lsBank + 12 * DT);
     p.cd -= DT;
@@ -235,7 +231,7 @@ function tickRoom(r, onVictory) {
           const v = 500 * p.S.projSpd;
           r.B.push({
             x: p.x, y: p.y - 16, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v,
-            l: 1.0, p: 0, bn: p.S.bounce, h: [], o: p.i,
+            l: 1.0, p: 0, bn: p.S.bounce, h: new Set(), o: p.i,
             d: getEffectiveDmgMult(p) * 0.72, hv: 0, cr: p.S.crit, cm: p.S.critMult, nv: 0
           });
         }
@@ -262,16 +258,15 @@ function tickRoom(r, onVictory) {
         r.B.push({
           x: p.x, y: p.y, vx: Math.cos(a) * bSpd, vy: Math.sin(a) * bSpd,
           l: 1.15 * Math.max(1, p.S.projSpd * 0.9), p: p.S.pierce, bn: p.S.bounce,
-          h: [], o: p.i, d: dm, hv: hasHeavy ? 1 : 0,
+          h: new Set(), o: p.i, d: dm, hv: hasHeavy ? 1 : 0,
           cr: p.S.crit, cm: p.S.critMult, nv: (i === 0 ? isNova : 0)
         });
       }
-      r.ev.push([Math.round(p.x), Math.round(p.y), 10, p.i]);
       p.cd = 0.52 / (p.S.rate * rateMult);
     }
   }
 
-  // Projectiles joueurs (collision continue par segment)
+  // Projectiles joueurs (rejet rapide par boîte englobante + Set)
   const bounceMax2 = 245 * 245;
   for (const b of r.B) {
     const prevX = b.x;
@@ -281,15 +276,21 @@ function tickRoom(r, onVictory) {
     b.l -= DT;
     if (b.l <= 0) continue;
 
+    const minX = Math.min(prevX, b.x) - 42;
+    const maxX = Math.max(prevX, b.x) + 42;
+    const minY = Math.min(prevY, b.y) - 42;
+    const maxY = Math.max(prevY, b.y) + 42;
+
     for (const e of r.E) {
       if (b.l <= 0 || e.hp <= 0) break;
-      if (b.h.indexOf(e.id) !== -1) continue;
+      if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY) continue;
+      if (b.h.has(e.id)) continue;
       const rad = e.r + 5;
       if (distToSegment2(prevX, prevY, b.x, b.y, e.x, e.y) > rad * rad) continue;
 
       const isCrit = b.cr > 0 && Math.random() < b.cr;
       hitEnemy(r, e, isCrit ? b.d * b.cm : b.d, b.o, isCrit);
-      b.h.push(e.id);
+      b.h.add(e.id);
 
       if (b.nv) {
         b.nv = 0;
@@ -300,7 +301,7 @@ function tickRoom(r, onVictory) {
       if (b.bn > 0) {
         let nextT = null, bestD2 = bounceMax2;
         for (const cand of r.E) {
-          if (cand.hp <= 0 || b.h.indexOf(cand.id) !== -1) continue;
+          if (cand.hp <= 0 || b.h.has(cand.id)) continue;
           const d2 = dist2(e.x, e.y, cand.x, cand.y);
           if (d2 < bestD2) { bestD2 = d2; nextT = cand; }
         }
@@ -334,14 +335,13 @@ function tickRoom(r, onVictory) {
         p.pend++;
         p.rerolls = Math.min(5, (p.rerolls || 0) + 1);
         if (!p.ch) offerUpgrades(p, r.lvl);
-        if (p.down) { p.down = 0; p.rev = 0; p.revBy = 0; p.inv = 4.0; }
+        if (p.down) { p.down = 0; p.rev = 0; p.revBy = 0; p.invT = 4.0; }
         p.S.hp = Math.min(p.S.maxHp, Math.max(p.S.hp, p.S.maxHp * 0.5) + p.S.maxHp * 0.35);
       }
     }
     return false;
   });
 
-  // Réanimation avec immunité
   const revRad2 = 62 * 62;
   for (const d of pl) if (d.down) {
     const helpers = al.filter(p => !p.down && !p.disconnected && dist2(p.x, p.y, d.x, d.y) < revRad2);
@@ -355,13 +355,12 @@ function tickRoom(r, onVictory) {
       d.revBy = 0;
     }
     if (d.rev >= 2.2) {
-      d.down = 0; d.S.hp = d.S.maxHp * 0.65; d.inv = 4.0; d.rev = 0; d.revBy = 0;
-      for (const h of helpers) { h.st.revives++; h.inv = Math.max(h.inv, 1.2); }
+      d.down = 0; d.S.hp = d.S.maxHp * 0.65; d.invT = 4.0; d.rev = 0; d.revBy = 0;
+      for (const h of helpers) { h.st.revives++; h.invT = Math.max(h.invT, 1.2); }
     }
   }
   if (pl.every(p => p.down)) { r.st = "over"; return; }
 
-  // Gestion des vagues
   if (r.toSpawn > 0) {
     r.spawnCd -= DT;
     if (r.spawnCd <= 0) {
@@ -396,7 +395,6 @@ function tickRoom(r, onVictory) {
     }
   }
 
-  // Lames orbitales massives et éloignées
   const live = pl.filter(p => !p.down);
   for (const p of live) if (p.S.orb > 0) {
     const orbRad = p.S.orbRad || 62;
@@ -418,18 +416,16 @@ function tickRoom(r, onVictory) {
   }
   for (const e of r.E) e.bc -= DT;
 
-  // Projectiles ennemis
   r.X = r.X.filter(b => {
     b.x += b.vx * DT; b.y += b.vy * DT; b.l -= DT;
     if (b.l <= 0) return false;
-    for (const p of live) if (p.inv <= 0) {
+    for (const p of live) if (p.invT <= 0) {
       const rad = p.r + 5;
       if (dist2(p.x, p.y, b.x, b.y) < rad * rad) { damagePlayer(r, p, b.d || 10); return false; }
     }
     return true;
   });
 
-  // Gemmes d'XP
   r.G = r.G.filter(g => {
     let n = null, nd2 = 1e12;
     for (const p of live) {
@@ -494,7 +490,7 @@ function buildSnapshot(r, leaderboard) {
       sup: Object.keys(p.superCombos).map(id => ({ id: Number(id) }))
     })),
     p: r.pl.map(p => [
-      R(p.x), R(p.y), R(p.S.hp), R(p.S.maxHp), p.down, R(p.rev * 100) / 100, p.inv > 0 ? 1 : 0, p.pend,
+      R(p.x), R(p.y), R(p.S.hp), R(p.S.maxHp), p.down, R(p.rev * 100) / 100, p.invT > 0 ? 1 : 0, p.pend,
       R(p.S.magnet), R(Math.max(0, p.dc) * 10) / 10, p.S.orb, p.ch !== null ? 1 : 0,
       p.dsh > 0 ? 1 : 0, p.sc, R(p.S.orbSpd * 100) / 100, p.linked, p.skin, p.revBy || 0,
       R(p.S.frostR), p.st.kills, p.rank, p.S.drone,

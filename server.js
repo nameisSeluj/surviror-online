@@ -913,7 +913,6 @@ wss.on("connection", ws => {
   });
 });
 
-// Boucle serveur 30 Hz (envoi réseau optimisé)
 let netTick = 0;
 setInterval(() => {
   const lbs = getAllLeaderboards();
@@ -921,7 +920,7 @@ setInterval(() => {
     if (room.st === "play") {
       tickRoom(room, r => recordMatchResult(r, true));
       if (room.st === "over") recordMatchResult(room, false);
-      if (++netTick % 2 === 0 || room.st !== "play" || room.ev.length > 0 || room.pl.some(p => p.ch !== null)) {
+      if (++netTick % 2 === 0 || room.st !== "play" || room.pl.some(p => p.ch !== null)) {
         buildSnapshot(room, lbs);
       }
     }

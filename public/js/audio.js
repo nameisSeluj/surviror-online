@@ -59,12 +59,15 @@ window.SoundFX = (function () {
     return ctx;
   }
 
+  var activeVoices = 0;
   function playTone(freq, endFreq, dur, type, vol, delay) {
+    if (activeVoices >= 10) return;
     var c = ensureCtx();
     if (!c) return;
     var gainVal = vol * settings.sfxVol * settings.masterVol;
     if (gainVal <= 0.002) return;
 
+    activeVoices++;
     var now = c.currentTime + (delay || 0);
     var osc = c.createOscillator();
     var gain = c.createGain();
@@ -78,6 +81,7 @@ window.SoundFX = (function () {
 
     osc.connect(gain);
     gain.connect(c.destination);
+    osc.onended = function () { activeVoices = Math.max(0, activeVoices - 1); };
     osc.start(now);
     osc.stop(now + dur + 0.01);
   }
