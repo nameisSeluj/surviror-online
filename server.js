@@ -437,13 +437,16 @@ function buildEncyclopedia() {
     combos: COMBOS.map(c => ({
       id: c.id,
       name: c.name,
-      req: c.req.map(idx => UPGRADES[idx].short),
+      req: c.req.map(idx => (UPGRADES[idx] || UPGRADES.find(u => u.id === idx) || {}).short || `#${idx}`),
       desc: c.desc
     })),
     super_combos: SUPER_COMBOS.map(s => ({
       id: s.id,
       name: s.name,
-      req: s.req.map(idx => COMBOS[idx].name),
+      req: s.req.map(idx => {
+        const cb = COMBOS[idx] || COMBOS.find(x => x.id === idx);
+        return cb ? cb.name : `Combo #${idx}`;
+      }),
       desc: s.desc
     })),
     enemies: ENEMIES_INFO,

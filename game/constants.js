@@ -243,6 +243,14 @@ const UPGRADES = [
 
 const COMBOS = [
   {
+    id: 0, name: "Mitrailleuse lourde", req: [0, 1],
+    desc: "+18 % cadence et +10 % dégâts (plafonné à +30 % dégâts bonus)",
+    apply: (s, lvl) => {
+      s.rate *= 1.18;
+      if (lvl <= 3) s.dmg *= 1.10;
+    }
+  },
+  {
     id: 1, name: "Tempête de lames", req: [7, 1],
     desc: "+1 lame, orbite +8 px, rotation +18 % et dégâts lames ×1,2",
     apply: s => {
@@ -255,7 +263,7 @@ const COMBOS = [
   },
   {
     id: 2, name: "Lames spectrales", req: [7, 3],
-    desc: "+1 lame (+10 px portée, taille +12 %) et dégâts lames ×1,25",
+    desc: "+1 lame élargie (+10 px portée, taille +12 %) et dégâts lames ×1,25",
     apply: s => {
       s.orb += 1;
       s.orbRad += 10;
