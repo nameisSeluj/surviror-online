@@ -7,7 +7,7 @@ window.UI = (function () {
   var tabModal = document.getElementById("tabModal");
   var subModal = document.getElementById("subModal");
 
-  var lobbyKey = "", endKey = "", leftKey = "", rightKey = "", pickKey = "";
+  var lobbyKey = "", endKey = "", leftKey = "", rightKey = "", pickKey = "", pauseKey = "";
   var listeningAction = null;
   var rightStatsBox = null;
   var rightChatBox = null;
@@ -38,6 +38,10 @@ window.UI = (function () {
     if (show) {
       leftHud.classList.add("active");
       rightHud.classList.add("active");
+      leftHud.style.maxHeight = "calc(100vh - 20px)";
+      leftHud.style.overflowY = "auto";
+      rightHud.style.maxHeight = "calc(100vh - 20px)";
+      rightHud.style.overflowY = "auto";
       ensureRightHudContainers();
     } else {
       leftHud.classList.remove("active");
@@ -50,7 +54,7 @@ window.UI = (function () {
   }
 
   function clearKeys() {
-    lobbyKey = endKey = leftKey = rightKey = pickKey = "";
+    lobbyKey = endKey = leftKey = rightKey = pickKey = pauseKey = "";
     setSideHudsVisible(false);
     pk.style.display = "none";
     tabModal.style.display = "none";
@@ -129,7 +133,6 @@ window.UI = (function () {
     }
   }
 
-  // Conteneurs persistants à droite : les stats se rafraîchissent sans jamais recréer l'input du chat
   function ensureRightHudContainers() {
     if (!rightStatsBox) {
       rightStatsBox = document.createElement("div");
@@ -164,6 +167,50 @@ window.UI = (function () {
         inp.blur();
       };
     }
+  }
+
+  // Normalise l'inventaire quel que soit le format envoyé par le serveur
+  function extractInventory(d) {
+    var me = d.p && d.p[d.me];
+    var raw = d.inv !== undefined ? d.inv : (d.upgrades !== undefined ? d.upgrades : (me && me.inv));
+    var items = [];
+    var total = 0;
+
+    if (Array.isArray(raw)) {
+      for (var i = 0; i < raw.length; i++) {
+        var entry = raw[i];
+        if (typeof entry === "number") {
+          if (entry > 0) {
+            items.push({ idx: i, cnt: entry });
+            total += entry;
+          }
+        } else if (Array.isArray(entry)) {
+          var cArr = Number(entry[1]) || 0;
+          if (cArr > 0) {
+            items.push({ idx: Number(entry[0]), cnt: cArr });
+            total += cArr;
+          }
+        } else if (entry && typeof entry === "object") {
+          var idObj = entry.id !== undefined ? entry.id : (entry.idx !== undefined ? entry.idx : entry.u);
+          var cObj = Number(entry.cnt !== undefined ? entry.cnt : (entry.count !== undefined ? entry.count : (entry.lvl || 1)));
+          if (idObj !== undefined && cObj > 0) {
+            items.push({ idx: Number(idObj), cnt: cObj });
+            total += cObj;
+          }
+        }
+      }
+    } else if (raw && typeof raw === "object") {
+      var keys = Object.keys(raw);
+      for (var k = 0; k < keys.length; k++) {
+        var idx = parseInt(keys[k], 10);
+        var cnt = Number(raw[keys[k]]) || 0;
+        if (!isNaN(idx) && cnt > 0) {
+          items.push({ idx: idx, cnt: cnt });
+          total += cnt;
+        }
+      }
+    }
+    return { total: total, items: items };
   }
 
   // --- Écran d'accueil ---
@@ -294,6 +341,7 @@ window.UI = (function () {
 
   // --- Salon d'attente ---
   function showLobby(App, d) {
+    pauseKey = "";
     setSideHudsVisible(false);
     pk.style.display = "none";
     if (window.SoundFX) SoundFX.setCombatState(false, false);
@@ -410,7 +458,7 @@ window.UI = (function () {
     document.getElementById("btnLeave").onclick = function () { App.leaveRoom(); };
   }
 
-  // --- HUD gauche : Salle, Escouade, Équipement (bonus actuels) & Contrôles ---
+  // --- HUD gauche : Salle, Escouade, Inventaire des bonus & Contrôles ---
   function renderLeftHud(App, d) {
     var themes = (App.ency && App.ency.themes) || [];
     var ranks = (App.ency && App.ency.ranks) || [];
@@ -423,11 +471,12 @@ window.UI = (function () {
     var curTheme = themes[d.th || 0] || { name: "Arène de Braises", accent: "#e5a93c" };
     var curDiff = diffs[d.diff || "medium"] || { name: "Medium", col: "#e5a93c" };
     var curRk = ranks[d.myRank || 0] || { name: "Non classé" };
+    var invData = extractInventory(d);
 
     var sqSig = d.p.map(function (p) {
       return Math.ceil(p[2]) + "/" + p[3] + "_" + p[4] + "_" + p[16] + "_" + (p[19] || 0) + "_" + Math.ceil(p[9] || 0) + "_" + (p[24] || 0);
     }).join(";");
-    var key = Math.floor(d.tm) + "|" + d.th + "|" + d.k + "|" + (d.rr || 0) + "|" + d.flk + "|" + sqSig + "|" + JSON.stringify(d.inv) + "|" + JSON.stringify(d.cmb) + "|" + JSON.stringify(d.sup);
+    var key = Math.floor(d.tm) + "|" + d.th + "|" + d.k + "|" + (d.rr || 0) + "|" + d.flk + "|" + sqSig + "|" + JSON.stringify(invData.items) + "|" + JSON.stringify(d.cmb) + "|" + JSON.stringify(d.sup);
     if (key === leftKey) return;
     leftKey = key;
 
@@ -461,12 +510,10 @@ window.UI = (function () {
     var me = d.p[d.me];
     var mySk = me ? (me[16] || 0) : App.selectedSkin;
     var myCl = classes[mySk] || { name: "Recrue", bonus: "" };
-    var totalUpgrades = 0;
-    (Array.isArray(d.inv) ? d.inv : []).forEach(function (c) { totalUpgrades += (c || 0); });
 
-    var invHtml = '<div class="hud-sec"><div class="hud-title"><span>Bonus actuels (' + totalUpgrades + ')</span><span>' + esc(myCl.name) + "</span></div>" +
-      '<div class="inv-wrap">' +
-      '<div class="inv-lbl"><img src="' + Sprites.getSkinDataUrl(mySk, d.me) + '" alt=""><span>' + esc(myCl.bonus) + "</span></div>";
+    var invHtml = '<div class="hud-sec"><div class="hud-title"><span>Inventaire bonus (' + invData.total + ')</span><span>' + esc(myCl.name) + "</span></div>" +
+      '<div class="inv-wrap" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">' +
+      '<div class="inv-lbl" style="width:100%"><img src="' + Sprites.getSkinDataUrl(mySk, d.me) + '" alt=""><span>' + esc(myCl.bonus) + "</span></div>";
 
     (d.sup || []).forEach(function (it) {
       if (supers[it.id]) invHtml += '<span class="inv-sup">✦ ' + esc(supers[it.id].name) + "</span>";
@@ -474,10 +521,11 @@ window.UI = (function () {
     (d.cmb || []).forEach(function (it) {
       if (combos[it.id]) invHtml += '<span class="inv-cmb">★ ' + esc(combos[it.id].name) + " N." + it.lvl + "</span>";
     });
-    (Array.isArray(d.inv) ? d.inv : []).forEach(function (cnt, idx) {
-      if (cnt > 0 && upgrades[idx]) {
-        invHtml += '<span class="inv-item"><img src="' + Sprites.UP_IMGS[idx] + '" alt="">' + esc(upgrades[idx].short) + " <em>×" + cnt + "</em></span>";
-      }
+    invData.items.forEach(function (it) {
+      var up = upgrades[it.idx];
+      var label = up ? (up.short || up.name || ("Bonus #" + (it.idx + 1))) : ("Bonus #" + (it.idx + 1));
+      var icon = (Sprites.UP_IMGS && Sprites.UP_IMGS[it.idx]) ? '<img src="' + Sprites.UP_IMGS[it.idx] + '" alt="">' : "";
+      invHtml += '<span class="inv-item">' + icon + esc(label) + " <em>×" + it.cnt + "</em></span>";
     });
     invHtml += "</div></div>";
 
@@ -606,6 +654,7 @@ window.UI = (function () {
   }
 
   function showEndScreen(App, d) {
+    pauseKey = "";
     setSideHudsVisible(false);
     pk.style.display = "none";
     if (window.SoundFX) SoundFX.setCombatState(false, false);
@@ -681,25 +730,29 @@ window.UI = (function () {
     if (d.st === "win" || d.st === "over") { showEndScreen(App, d); return; }
 
     if (window.SoundFX) SoundFX.setCombatState(true, Boolean(d.bn));
-    leftHud.classList.add("active");
-    rightHud.classList.add("active");
+    setSideHudsVisible(true);
 
-    if (d.mpz) {
-      ov.style.display = "flex";
-      ov.innerHTML = '<div class="pn">' +
-        "<h2>Jeu en Pause</h2>" +
-        "<p>Mis en pause par <b>" + esc(App.pName(d.pby)) + "</b></p>" +
-        '<div class="row">' +
-          '<button type="button" class="main" id="btnResume">Reprendre</button>' +
-          '<button type="button" id="btnPauseSet">Réglages</button>' +
-          '<button type="button" class="back" id="btnPauseLeave">Quitter</button>' +
-        "</div>" +
-      "</div>";
-      document.getElementById("btnResume").onclick = function () { App.send({ t: "pause" }); };
-      document.getElementById("btnPauseSet").onclick = function () { showSettings(); };
-      document.getElementById("btnPauseLeave").onclick = function () { App.leaveRoom(); };
-    } else {
-      ov.style.display = "none";
+    var isPaused = Boolean(d.mpz || d.pz);
+    var nextPauseKey = isPaused ? ("1|" + (d.pby !== undefined ? d.pby : 0)) : "";
+    if (nextPauseKey !== pauseKey) {
+      pauseKey = nextPauseKey;
+      if (isPaused) {
+        ov.style.display = "flex";
+        ov.innerHTML = '<div class="pn">' +
+          "<h2>Jeu en Pause</h2>" +
+          "<p>Mis en pause par <b>" + esc(App.pName(d.pby || 0)) + "</b></p>" +
+          '<div class="row">' +
+            '<button type="button" class="main" id="btnResume">Reprendre</button>' +
+            '<button type="button" id="btnPauseSet">Réglages</button>' +
+            '<button type="button" class="back" id="btnPauseLeave">Quitter</button>' +
+          "</div>" +
+        "</div>";
+        document.getElementById("btnResume").onclick = function () { App.send({ t: "pause" }); };
+        document.getElementById("btnPauseSet").onclick = function () { showSettings(); };
+        document.getElementById("btnPauseLeave").onclick = function () { App.leaveRoom(); };
+      } else {
+        ov.style.display = "none";
+      }
     }
 
     renderLeftHud(App, d);
@@ -954,7 +1007,7 @@ window.UI = (function () {
       }).join("");
     } else if (active === "upgrades") {
       grid += (e.upgrades || []).map(function (u) {
-        return '<div class="e-card"><b>' + esc(u.short) + "</b><span>" + esc(u.desc) + "</span></div>";
+        return '<div class="e-card"><b>' + esc(u.short || u.name) + "</b><span>" + esc(u.desc) + "</span></div>";
       }).join("");
     } else if (active === "combos") {
       grid += (e.combos || []).map(function (c) {

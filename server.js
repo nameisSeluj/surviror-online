@@ -715,6 +715,7 @@ async function recordMatchResult(r, isWin) {
 const wss = new WebSocketServer({ server });
 
 wss.on("connection", ws => {
+  if (ws._socket && ws._socket.setNoDelay) ws._socket.setNoDelay(true);
   let curRoom = null;
   let curPlayer = null;
 
