@@ -914,19 +914,27 @@ wss.on("connection", ws => {
   });
 });
 
-let netTick = 0;
 setInterval(() => {
   const lbs = getAllLeaderboards();
   for (const room of rooms.values()) {
     if (room.st === "play") {
-      tickRoom(room, r => recordMatchResult(r, true));
-      if (room.st === "over") recordMatchResult(room, false);
-      if (++netTick % 2 === 0 || room.st !== "play" || room.pl.some(p => p.ch !== null)) {
-        buildSnapshot(room, lbs);
+      try {
+        tickRoom(room, r => recordMatchResult(r, true).catch(console.error));
+        if (room.st === "over") recordMatchResult(room, false).catch(console.error);
+
+        room.netTick = ((room.netTick || 0) + 1) % 2;
+        if (room.netTick === 0 || room.st !== "play" || room.pl.some(p => p.ch !== null)) {
+          buildSnapshot(room, lbs);
+        }
+      } catch (err) {
+        console.error(`Erreur salle ${room.code} :`, err);
       }
     }
   }
 }, Math.round(DT * 1000));
+
+process.on("uncaughtException", err => console.error("Erreur non interceptée :", err));
+process.on("unhandledRejection", err => console.error("Promesse rejetée :", err));
 
 initDatabase().then(() => {
   server.listen(PORT, "0.0.0.0", () => {
