@@ -43,33 +43,36 @@ window.UI = (function () {
   function syncViewportLayout() {
     if (!canvasEl) return;
     var hudW = window.innerWidth < 1280 ? 205 : 225;
-    var isFixed = hudsVisible && leftHud && window.getComputedStyle(leftHud).position === "fixed";
 
     if (hudsVisible) {
-      [leftHud, rightHud].forEach(function (el) {
-        if (!el) return;
-        el.style.width = hudW + "px";
-        el.style.maxWidth = hudW + "px";
-        el.style.minWidth = hudW + "px";
-        el.style.flex = "0 0 " + hudW + "px";
-        el.style.maxHeight = "calc(100vh - 12px)";
-        el.style.overflowY = "auto";
-        el.style.boxSizing = "border-box";
-      });
-    }
-
-    var parent = canvasEl.parentElement;
-    if (parent && parent !== document.body && !isFixed) {
-      parent.style.width = "100vw";
-      parent.style.maxWidth = "100vw";
-      parent.style.height = "100vh";
-      parent.style.boxSizing = "border-box";
-      parent.style.display = "flex";
-      parent.style.alignItems = "center";
-      parent.style.justifyContent = "center";
-      parent.style.gap = hudsVisible ? "8px" : "0px";
-      parent.style.padding = "6px";
-      parent.style.overflow = "hidden";
+      if (leftHud) {
+        leftHud.style.position = "fixed";
+        leftHud.style.left = "6px";
+        leftHud.style.right = "auto";
+        leftHud.style.top = "6px";
+        leftHud.style.bottom = "6px";
+        leftHud.style.width = hudW + "px";
+        leftHud.style.maxWidth = hudW + "px";
+        leftHud.style.minWidth = hudW + "px";
+        leftHud.style.maxHeight = "calc(100vh - 12px)";
+        leftHud.style.overflowY = "auto";
+        leftHud.style.boxSizing = "border-box";
+        leftHud.style.zIndex = "20";
+      }
+      if (rightHud) {
+        rightHud.style.position = "fixed";
+        rightHud.style.right = "6px";
+        rightHud.style.left = "auto";
+        rightHud.style.top = "6px";
+        rightHud.style.bottom = "6px";
+        rightHud.style.width = hudW + "px";
+        rightHud.style.maxWidth = hudW + "px";
+        rightHud.style.minWidth = hudW + "px";
+        rightHud.style.maxHeight = "calc(100vh - 12px)";
+        rightHud.style.overflowY = "auto";
+        rightHud.style.boxSizing = "border-box";
+        rightHud.style.zIndex = "20";
+      }
     }
 
     var availW = hudsVisible ? Math.max(320, window.innerWidth - (hudW * 2) - 28) : (window.innerWidth - 12);
@@ -77,13 +80,16 @@ window.UI = (function () {
     var targetW = Math.min(availW, availH * (800 / 560));
     var targetH = targetW * (560 / 800);
 
-    canvasEl.style.flex = "0 0 auto";
-    canvasEl.style.alignSelf = "center";
+    canvasEl.style.position = "fixed";
+    canvasEl.style.left = "50%";
+    canvasEl.style.top = "50%";
+    canvasEl.style.transform = "translate(-50%, -50%)";
     canvasEl.style.width = Math.round(targetW) + "px";
     canvasEl.style.height = Math.round(targetH) + "px";
     canvasEl.style.maxWidth = "none";
     canvasEl.style.maxHeight = "none";
-    canvasEl.style.margin = isFixed ? "auto" : "0";
+    canvasEl.style.margin = "0";
+    canvasEl.style.zIndex = "5";
   }
 
   window.addEventListener("resize", syncViewportLayout);

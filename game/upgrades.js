@@ -1,5 +1,8 @@
 const { UPGRADES, COMBOS, SUPER_COMBOS, RARITIES, PICK_TIMEOUT } = require("./constants");
 
+const MAX_COMBOS = 2;
+const MAX_SUPER_COMBOS = 1;
+
 function rollRarity(lvl) {
   const bonus = Math.min(20, Math.floor(lvl * 0.5));
   const weights = RARITIES.map((r, idx) => {
@@ -18,20 +21,27 @@ function rollRarity(lvl) {
 }
 
 function getUpgradeHint(player, uIdx) {
+  const activeComboCount = Object.keys(player.combos).length;
+  const hasMaxSuper = Object.keys(player.superCombos).length >= MAX_SUPER_COMBOS;
   let fallbackHint = null;
 
   for (const cmb of COMBOS) {
     if (!cmb.req.includes(uIdx)) continue;
+    const isUnlocked = Object.prototype.hasOwnProperty.call(player.combos, cmb.id);
+    if (!isUnlocked && activeComboCount >= MAX_COMBOS) continue;
+
     const other = cmb.req[0] === uIdx ? cmb.req[1] : cmb.req[0];
 
     if ((player.inv[other] || 0) > 0) {
       const nextLvl = (player.combos[cmb.id] || 0) + 1;
 
-      for (const sup of SUPER_COMBOS) {
-        if (sup.req.includes(cmb.id) && !player.superCombos[sup.id]) {
-          const otherCmb = sup.req[0] === cmb.id ? sup.req[1] : sup.req[0];
-          if ((player.combos[otherCmb] || 0) >= 1) {
-            return { type: "sup", txt: `FUSION : ${sup.name}` };
+      if (!hasMaxSuper) {
+        for (const sup of SUPER_COMBOS) {
+          if (sup.req.includes(cmb.id) && !player.superCombos[sup.id]) {
+            const otherCmb = sup.req[0] === cmb.id ? sup.req[1] : sup.req[0];
+            if ((player.combos[otherCmb] || 0) >= 1) {
+              return { type: "sup", txt: `FUSION : ${sup.name}` };
+            }
           }
         }
       }
@@ -48,10 +58,15 @@ function getUpgradeHint(player, uIdx) {
 }
 
 function offerUpgrades(player, lvl) {
+  const activeComboCount = Object.keys(player.combos).length;
+
   const pool = UPGRADES.map((_, idx) => {
     let weight = 10;
     for (const cmb of COMBOS) {
       if (!cmb.req.includes(idx)) continue;
+      const isUnlocked = Object.prototype.hasOwnProperty.call(player.combos, cmb.id);
+      if (!isUnlocked && activeComboCount >= MAX_COMBOS) continue;
+
       const other = cmb.req[0] === idx ? cmb.req[1] : cmb.req[0];
       if ((player.inv[other] || 0) > (player.inv[idx] || 0)) weight += 16;
       else if ((player.inv[other] || 0) > 0) weight += 6;
@@ -104,6 +119,9 @@ function applyUpgrade(room, player, choice) {
 
   for (const cmb of COMBOS) {
     if (!cmb.req.includes(uIdx)) continue;
+    const isUnlocked = Object.prototype.hasOwnProperty.call(player.combos, cmb.id);
+    if (!isUnlocked && Object.keys(player.combos).length >= MAX_COMBOS) continue;
+
     const c0 = player.inv[cmb.req[0]] || 0;
     const c1 = player.inv[cmb.req[1]] || 0;
     const targetLvl = Math.min(c0, c1);
@@ -115,12 +133,15 @@ function applyUpgrade(room, player, choice) {
     }
   }
 
-  for (const sup of SUPER_COMBOS) {
-    if (player.superCombos[sup.id]) continue;
-    if ((player.combos[sup.req[0]] || 0) >= 1 && (player.combos[sup.req[1]] || 0) >= 1) {
-      player.superCombos[sup.id] = 1;
-      sup.apply(player.S);
-      room.ev.push([player.x, player.y, 6, player.i]);
+  if (Object.keys(player.superCombos).length < MAX_SUPER_COMBOS) {
+    for (const sup of SUPER_COMBOS) {
+      if (player.superCombos[sup.id]) continue;
+      if ((player.combos[sup.req[0]] || 0) >= 1 && (player.combos[sup.req[1]] || 0) >= 1) {
+        player.superCombos[sup.id] = 1;
+        sup.apply(player.S);
+        room.ev.push([player.x, player.y, 6, player.i]);
+        break;
+      }
     }
   }
 }
