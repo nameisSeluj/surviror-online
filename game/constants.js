@@ -134,8 +134,8 @@ const CLASSES = [
 const UPGRADES = [
   {
     id: 0, short: "Dégâts",
-    desc: m => `+${Math.round(13 * m)} % dégâts de base`,
-    apply: (s, m) => { s.dmg *= 1 + 0.13 * m; }
+    desc: m => `+${Math.round(22 * m)} % dégâts (tirs, drones et lames)`,
+    apply: (s, m) => { s.dmg *= 1 + 0.22 * m; }
   },
   {
     id: 1, short: "Cadence",
@@ -149,8 +149,8 @@ const UPGRADES = [
   },
   {
     id: 3, short: "Perforation",
-    desc: m => `Traverse +${Math.max(1, Math.round(1.2 * m))} ennemi(s) et +8 % dégâts`,
-    apply: (s, m) => { s.pierce += Math.max(1, Math.round(1.2 * m)); s.dmg *= 1.08; }
+    desc: m => `Traverse +${Math.max(1, Math.round(1.2 * m))} ennemi(s) et +14 % dégâts`,
+    apply: (s, m) => { s.pierce += Math.max(1, Math.round(1.2 * m)); s.dmg *= 1.14; }
   },
   {
     id: 4, short: "Vélocité",
@@ -244,10 +244,10 @@ const UPGRADES = [
 const COMBOS = [
   {
     id: 0, name: "Mitrailleuse lourde", req: [0, 1],
-    desc: "+18 % cadence et +10 % dégâts (plafonné à +30 % dégâts bonus)",
+    desc: "+20 % cadence et +15 % dégâts (plafonné à +45 % dégâts bonus)",
     apply: (s, lvl) => {
-      s.rate *= 1.18;
-      if (lvl <= 3) s.dmg *= 1.10;
+      s.rate *= 1.20;
+      if (lvl <= 3) s.dmg *= 1.15;
     }
   },
   {
@@ -326,332 +326,332 @@ const COMBOS = [
 
 const SUPER_COMBOS = [
   {
-    id: 0, name: "Ouragan balistique", req: [0, 1],
+    id: 0, name: "Apocalypse Cyclone", req: [0, 1],
     desc: "+2 lames, cadence +20 %, rotation +25 % et dégâts lames ×1,4",
     apply: s => { s.orb += 2; s.orbSize += 0.18; s.rate *= 1.20; s.orbSpd *= 1.25; s.orbDmgMult *= 1.4; }
   },
   {
-    id: 1, name: "Arsenal fantôme", req: [0, 2],
+    id: 1, name: "Apocalypse Spectre", req: [0, 2],
     desc: "+2 perforation, +1 lame (+16 px portée), cadence +18 % et dégâts lames ×1,4",
     apply: s => { s.pierce += 2; s.orb += 1; s.orbRad += 16; s.orbSize += 0.18; s.rate *= 1.18; s.orbDmgMult *= 1.4; }
   },
   {
-    id: 2, name: "Exécution écarlate", req: [0, 3],
+    id: 2, name: "Apocalypse Faucheuse", req: [0, 3],
     desc: "+16 % crit, +0,5× dégâts crit, cadence +18 % et dégâts lames ×1,4",
     apply: s => { s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.5; s.rate *= 1.18; s.orbDmgMult *= 1.4; }
   },
   {
-    id: 3, name: "Déluge arcanique", req: [0, 4],
+    id: 3, name: "Apocalypse Déluge", req: [0, 4],
     desc: "+2 projectiles, +2 perforation et +20 % cadence",
     apply: s => { s.multi += 2; s.pierce += 2; s.rate *= 1.20; }
   },
   {
-    id: 4, name: "Salve cryogénique", req: [0, 5],
+    id: 4, name: "Apocalypse Boréal", req: [0, 5],
     desc: "Onde de choc tous les 4 tirs, givre +50 px, cadence +18 % et dégâts gel ×1,5",
     apply: s => { s.nova += 1; s.novaEvery = 4; s.frostR += 50; s.frostDmg *= 1.5; s.rate *= 1.18; }
   },
   {
-    id: 5, name: "Colosse d'artillerie", req: [0, 6],
+    id: 5, name: "Apocalypse Citadelle", req: [0, 6],
     desc: "+70 PV max, +10 % armure, +20 % dégâts et +18 % cadence",
     apply: s => { s.maxHp += 70; s.hp += 70; s.armor = Math.min(0.75, s.armor + 0.10); s.dmg *= 1.20; s.rate *= 1.18; }
   },
   {
-    id: 6, name: "Protocole d'annihilation", req: [0, 7],
+    id: 6, name: "Apocalypse Essaim", req: [0, 7],
     desc: "+2 drones, +20 % cadence, +18 % dégâts et explosions +45 %",
     apply: s => { s.drone += 2; s.rate *= 1.20; s.dmg *= 1.18; s.corpseExp += 0.45; }
   },
   {
-    id: 7, name: "Frénésie sanguinaire", req: [0, 8],
+    id: 7, name: "Apocalypse Sanguinaire", req: [0, 8],
     desc: "+4,5 % vol de vie, +16 % crit, +20 % cadence et +18 % dégâts",
     apply: s => { s.lifesteal += 0.045; s.crit = Math.min(0.90, s.crit + 0.16); s.rate *= 1.20; s.dmg *= 1.18; }
   },
   {
-    id: 8, name: "Rafale supersonique", req: [0, 9],
+    id: 8, name: "Apocalypse Foudre", req: [0, 9],
     desc: "+18 % vitesse, -18 % recharge esquive, +20 % cadence et +20 % vitesse tirs",
     apply: s => { s.speed *= 1.18; s.dashCd *= 0.82; s.rate *= 1.20; s.projSpd *= 1.20; }
   },
   {
-    id: 9, name: "Pilonnage éternel", req: [0, 10],
+    id: 9, name: "Apocalypse Éternel", req: [0, 10],
     desc: "+3,0 PV/s régénération, +60 PV max, +20 % cadence et +18 % dégâts",
     apply: s => { s.regen += 3.0; s.maxHp += 60; s.hp += 60; s.rate *= 1.20; s.dmg *= 1.18; }
   },
   {
-    id: 10, name: "Tempête de plomb", req: [0, 11],
+    id: 10, name: "Apocalypse Orion", req: [0, 11],
     desc: "+2 drones, +1 projectile, +20 % cadence et +18 % dégâts",
     apply: s => { s.drone += 2; s.multi += 1; s.rate *= 1.20; s.dmg *= 1.18; }
   },
   {
-    id: 11, name: "Vortex d'acier divin", req: [1, 2],
-    desc: "+1 lame, orbite +12 px, taille +15 % et dégâts lames ×1,35",
-    apply: s => { s.orb += 1; s.orbRad += 12; s.orbSize += 0.15; s.orbSpd *= 1.15; s.orbDmgMult *= 1.35; }
+    id: 11, name: "Cyclone Spectre", req: [1, 2],
+    desc: "+2 lames géantes, orbite +20 px, taille +28 % et dégâts lames ×1,75",
+    apply: s => { s.orb += 2; s.orbRad += 20; s.orbSize += 0.28; s.orbSpd *= 1.25; s.orbDmgMult *= 1.75; }
   },
   {
-    id: 12, name: "Danse macabre", req: [1, 3],
-    desc: "+1 lame, rotation +20 %, +12 % crit et dégâts lames ×1,3",
-    apply: s => { s.orb += 1; s.orbSpd *= 1.20; s.orbSize += 0.10; s.orbDmgMult *= 1.30; s.crit = Math.min(0.90, s.crit + 0.12); s.critMult += 0.30; }
+    id: 12, name: "Cyclone Faucheuse", req: [1, 3],
+    desc: "+2 lames, rotation +35 %, +16 % crit et dégâts lames ×1,6",
+    apply: s => { s.orb += 2; s.orbSpd *= 1.35; s.orbSize += 0.18; s.orbDmgMult *= 1.6; s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.4; }
   },
   {
-    id: 13, name: "Maëlstrom tranchant", req: [1, 4],
+    id: 13, name: "Cyclone Déluge", req: [1, 4],
     desc: "+2 lames, +1 projectile, +2 ricochets et dégâts lames ×1,45",
     apply: s => { s.orb += 2; s.orbSpd *= 1.25; s.orbDmgMult *= 1.45; s.multi += 1; s.bounce += 2; }
   },
   {
-    id: 14, name: "Cyclone boréal", req: [1, 5],
+    id: 14, name: "Cyclone Boréal", req: [1, 5],
     desc: "+2 lames, aura givre +55 px, rotation +30 %, dégâts gel ×1,6 et lames ×1,45",
     apply: s => { s.orb += 2; s.orbSpd *= 1.30; s.orbDmgMult *= 1.45; s.frostR += 55; s.frostDmg *= 1.6; s.nova += 1; }
   },
   {
-    id: 15, name: "Rempart tourbillonnant", req: [1, 6],
+    id: 15, name: "Cyclone Citadelle", req: [1, 6],
     desc: "+2 lames, +70 PV max, +10 % armure, +2,5 PV/s régén et dégâts lames ×1,5",
     apply: s => { s.orb += 2; s.orbDmgMult *= 1.5; s.maxHp += 70; s.hp += 70; s.armor = Math.min(0.75, s.armor + 0.10); s.regen += 2.5; }
   },
   {
-    id: 16, name: "Nuée lacérante", req: [1, 7],
+    id: 16, name: "Cyclone Essaim", req: [1, 7],
     desc: "+2 lames, +2 drones, rotation +25 %, explosions +45 % et dégâts lames ×1,45",
     apply: s => { s.orb += 2; s.orbSpd *= 1.25; s.orbDmgMult *= 1.45; s.drone += 2; s.corpseExp += 0.45; }
   },
   {
-    id: 17, name: "Tourbillon écarlate", req: [1, 8],
+    id: 17, name: "Cyclone Sanguinaire", req: [1, 8],
     desc: "+2 lames, +4,5 % vol de vie, +14 % crit, rotation +25 % et dégâts lames ×1,5",
     apply: s => { s.orb += 2; s.lifesteal += 0.045; s.crit = Math.min(0.90, s.crit + 0.14); s.orbSpd *= 1.25; s.orbDmgMult *= 1.5; }
   },
   {
-    id: 18, name: "Tornade fulgurante", req: [1, 9],
+    id: 18, name: "Cyclone Foudre", req: [1, 9],
     desc: "+2 lames, +18 % vitesse, -18 % recharge esquive, rotation +40 % et dégâts lames ×1,45",
     apply: s => { s.orb += 2; s.speed *= 1.18; s.dashCd *= 0.82; s.orbSpd *= 1.40; s.orbDmgMult *= 1.45; }
   },
   {
-    id: 19, name: "Sanctuaire d'acier", req: [1, 10],
+    id: 19, name: "Cyclone Éternel", req: [1, 10],
     desc: "+2 lames, +3,0 PV/s régénération, +60 PV max et dégâts lames ×1,5",
     apply: s => { s.orb += 2; s.regen += 3.0; s.maxHp += 60; s.hp += 60; s.orbDmgMult *= 1.5; }
   },
   {
-    id: 20, name: "Orbite suprême", req: [1, 11],
+    id: 20, name: "Cyclone Orion", req: [1, 11],
     desc: "+2 lames, +1 drone, +1 projectile, rotation +25 % et dégâts lames ×1,45",
     apply: s => { s.orb += 2; s.drone += 1; s.multi += 1; s.orbSpd *= 1.25; s.orbDmgMult *= 1.45; }
   },
   {
-    id: 21, name: "Moissonneuse d'âmes", req: [2, 3],
-    desc: "+1 lame (+12 px portée, taille +14 %), +12 % crit, +3 % vol de vie et dégâts lames ×1,3",
-    apply: s => { s.orb += 1; s.orbRad += 12; s.orbSize += 0.14; s.orbDmgMult *= 1.30; s.crit = Math.min(0.90, s.crit + 0.12); s.lifesteal += 0.03; }
+    id: 21, name: "Spectre Faucheuse", req: [2, 3],
+    desc: "+1 lame (+20 px portée, taille +25 %), +16 % crit, +4 % vol de vie et dégâts lames ×1,65",
+    apply: s => { s.orb += 1; s.orbRad += 20; s.orbSize += 0.25; s.orbDmgMult *= 1.65; s.crit = Math.min(0.90, s.crit + 0.16); s.lifesteal += 0.04; }
   },
   {
-    id: 22, name: "Tempête astrale", req: [2, 4],
+    id: 22, name: "Spectre Déluge", req: [2, 4],
     desc: "+1 lame (+16 px), +2 projectiles, +2 perforation et dégâts lames ×1,45",
     apply: s => { s.orb += 1; s.orbRad += 16; s.orbSize += 0.20; s.orbDmgMult *= 1.45; s.multi += 2; s.pierce += 2; }
   },
   {
-    id: 23, name: "Givre spectral", req: [2, 5],
+    id: 23, name: "Spectre Boréal", req: [2, 5],
     desc: "+1 lame (+16 px), givre +55 px, dégâts gel ×1,6 et dégâts lames ×1,45",
     apply: s => { s.orb += 1; s.orbRad += 16; s.orbSize += 0.20; s.orbDmgMult *= 1.45; s.frostR += 55; s.frostDmg *= 1.6; }
   },
   {
-    id: 24, name: "Égide fantôme", req: [2, 6],
+    id: 24, name: "Spectre Citadelle", req: [2, 6],
     desc: "+1 lame (+16 px), +75 PV max, +11 % armure et dégâts lames ×1,5",
     apply: s => { s.orb += 1; s.orbRad += 16; s.orbSize += 0.22; s.orbDmgMult *= 1.5; s.maxHp += 75; s.hp += 75; s.armor = Math.min(0.75, s.armor + 0.11); }
   },
   {
-    id: 25, name: "Légion spectrale", req: [2, 7],
+    id: 25, name: "Spectre Essaim", req: [2, 7],
     desc: "+1 lame (+16 px), +2 drones, +2 perforation, explosions +45 % et lames ×1,45",
     apply: s => { s.orb += 1; s.orbRad += 16; s.orbSize += 0.20; s.orbDmgMult *= 1.45; s.drone += 2; s.pierce += 2; s.corpseExp += 0.45; }
   },
   {
-    id: 26, name: "Faux de l'abîme", req: [2, 8],
+    id: 26, name: "Spectre Sanguinaire", req: [2, 8],
     desc: "+1 lame (+16 px), +4,5 % vol de vie, +14 % crit et dégâts lames ×1,5",
     apply: s => { s.orb += 1; s.orbRad += 16; s.orbSize += 0.20; s.lifesteal += 0.045; s.crit = Math.min(0.90, s.crit + 0.14); s.orbDmgMult *= 1.5; }
   },
   {
-    id: 27, name: "Mirage fulgurant", req: [2, 9],
+    id: 27, name: "Spectre Foudre", req: [2, 9],
     desc: "+1 lame (+20 px), +18 % vitesse, -18 % recharge esquive et lames ×1,45",
     apply: s => { s.orb += 1; s.orbRad += 20; s.orbSize += 0.20; s.speed *= 1.18; s.dashCd *= 0.82; s.orbDmgMult *= 1.45; }
   },
   {
-    id: 28, name: "Bastion spectral", req: [2, 10],
+    id: 28, name: "Spectre Éternel", req: [2, 10],
     desc: "+1 lame (+16 px), +3,0 PV/s régénération, +60 PV max et lames ×1,5",
     apply: s => { s.orb += 1; s.orbRad += 16; s.orbSize += 0.20; s.regen += 3.0; s.maxHp += 60; s.hp += 60; s.orbDmgMult *= 1.5; }
   },
   {
-    id: 29, name: "Constellation mortelle", req: [2, 11],
+    id: 29, name: "Spectre Orion", req: [2, 11],
     desc: "+1 lame (+16 px), +1 drone, +1 projectile, +2 perforation et lames ×1,45",
     apply: s => { s.orb += 1; s.orbRad += 16; s.orbSize += 0.20; s.drone += 1; s.multi += 1; s.pierce += 2; s.orbDmgMult *= 1.45; }
   },
   {
-    id: 30, name: "Pluie de sang", req: [3, 4],
+    id: 30, name: "Faucheuse Déluge", req: [3, 4],
     desc: "+16 % crit, +0,45× dégâts crit, +2 projectiles, +2 ricochets et +4 % vol de vie",
     apply: s => { s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.45; s.multi += 2; s.bounce += 2; s.lifesteal += 0.04; }
   },
   {
-    id: 31, name: "Zéro absolu écarlate", req: [3, 5],
+    id: 31, name: "Faucheuse Boréal", req: [3, 5],
     desc: "+16 % crit, givre +55 px, dégâts gel ×1,6, +4 % vol de vie et dégâts lames ×1,4",
     apply: s => { s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.4; s.frostR += 55; s.frostDmg *= 1.6; s.lifesteal += 0.04; s.orbDmgMult *= 1.4; }
   },
   {
-    id: 32, name: "Jugement écarlate", req: [3, 6],
+    id: 32, name: "Faucheuse Citadelle", req: [3, 6],
     desc: "+5 % vol de vie, +70 PV max et +25 % dégâts globaux",
     apply: s => { s.lifesteal += 0.05; s.maxHp += 70; s.hp += 70; s.dmg *= 1.25; }
   },
   {
-    id: 33, name: "Moisson mécanique", req: [3, 7],
+    id: 33, name: "Faucheuse Essaim", req: [3, 7],
     desc: "+2 drones, +16 % crit, +0,4× dégâts crit, +4,5 % vol de vie et explosions +45 %",
     apply: s => { s.drone += 2; s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.4; s.lifesteal += 0.045; s.corpseExp += 0.45; }
   },
   {
-    id: 34, name: "Seigneur vampire", req: [3, 8],
+    id: 34, name: "Faucheuse Sanguinaire", req: [3, 8],
     desc: "+6 % vol de vie, +20 % crit, +0,55× dégâts crit et dégâts lames ×1,5",
     apply: s => { s.lifesteal += 0.06; s.crit = Math.min(0.90, s.crit + 0.20); s.critMult += 0.55; s.orbDmgMult *= 1.5; }
   },
   {
-    id: 35, name: "Assassin écarlate", req: [3, 9],
+    id: 35, name: "Faucheuse Foudre", req: [3, 9],
     desc: "+18 % vitesse, -20 % recharge esquive, +16 % crit, +0,45× dégâts crit et lames ×1,4",
     apply: s => { s.speed *= 1.18; s.dashCd *= 0.80; s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.45; s.orbDmgMult *= 1.4; }
   },
   {
-    id: 36, name: "Rédemption sanglante", req: [3, 10],
+    id: 36, name: "Faucheuse Éternel", req: [3, 10],
     desc: "+4,5 % vol de vie, +3,0 PV/s régénération, +60 PV max, +14 % crit et lames ×1,4",
     apply: s => { s.lifesteal += 0.045; s.regen += 3.0; s.maxHp += 60; s.hp += 60; s.crit = Math.min(0.90, s.crit + 0.14); s.orbDmgMult *= 1.4; }
   },
   {
-    id: 37, name: "Salve sanglante", req: [3, 11],
+    id: 37, name: "Faucheuse Orion", req: [3, 11],
     desc: "+1 drone, +1 projectile, +16 % crit, +0,45× dégâts crit et dégâts lames ×1,4",
     apply: s => { s.drone += 1; s.multi += 1; s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.45; s.orbDmgMult *= 1.4; }
   },
   {
-    id: 38, name: "Grêle dévastatrice", req: [4, 5],
+    id: 38, name: "Déluge Boréal", req: [4, 5],
     desc: "+2 projectiles, +3 ricochets, givre +55 px, dégâts gel ×1,5 et onde de choc tous les 4 tirs",
     apply: s => { s.multi += 2; s.bounce += 3; s.frostR += 55; s.frostDmg *= 1.5; s.nova += 1; s.novaEvery = 4; }
   },
   {
-    id: 39, name: "Bastion d'acier", req: [4, 6],
+    id: 39, name: "Déluge Citadelle", req: [4, 6],
     desc: "+2 projectiles, +2 ricochets, +75 PV max, +10 % armure et +2,5 PV/s régén",
     apply: s => { s.multi += 2; s.bounce += 2; s.maxHp += 75; s.hp += 75; s.armor = Math.min(0.75, s.armor + 0.10); s.regen += 2.5; }
   },
   {
-    id: 40, name: "Barrage orbital", req: [4, 7],
+    id: 40, name: "Déluge Essaim", req: [4, 7],
     desc: "+2 drones, +2 projectiles, +2 ricochets et explosions +45 %",
     apply: s => { s.drone += 2; s.multi += 2; s.bounce += 2; s.corpseExp += 0.45; }
   },
   {
-    id: 41, name: "Déluge vampirique", req: [4, 8],
+    id: 41, name: "Déluge Sanguinaire", req: [4, 8],
     desc: "+2 projectiles, +2 ricochets, +4,5 % vol de vie et +15 % crit",
     apply: s => { s.multi += 2; s.bounce += 2; s.lifesteal += 0.045; s.crit = Math.min(0.90, s.crit + 0.15); }
   },
   {
-    id: 42, name: "Pluie d'éclairs", req: [4, 9],
+    id: 42, name: "Déluge Foudre", req: [4, 9],
     desc: "+2 projectiles, +3 ricochets, +18 % vitesse, -18 % recharge esquive et +20 % vitesse tirs",
     apply: s => { s.multi += 2; s.bounce += 3; s.speed *= 1.18; s.dashCd *= 0.82; s.projSpd *= 1.20; }
   },
   {
-    id: 43, name: "Salve régénératrice", req: [4, 10],
+    id: 43, name: "Déluge Éternel", req: [4, 10],
     desc: "+2 projectiles, +2 ricochets, +3,0 PV/s régénération et +65 PV max",
     apply: s => { s.multi += 2; s.bounce += 2; s.regen += 3.0; s.maxHp += 65; s.hp += 65; }
   },
   {
-    id: 44, name: "Tempête d'ogives", req: [4, 11],
+    id: 44, name: "Déluge Orion", req: [4, 11],
     desc: "+3 projectiles, +2 drones, +3 ricochets et +20 % vitesse tirs",
     apply: s => { s.multi += 3; s.drone += 2; s.bounce += 3; s.projSpd *= 1.20; }
   },
   {
-    id: 45, name: "Glacier éternel", req: [5, 6],
+    id: 45, name: "Boréal Citadelle", req: [5, 6],
     desc: "Givre +65 px, dégâts gel ×1,6, +80 PV max, +11 % armure et +3,0 PV/s régén",
     apply: s => { s.frostR += 65; s.frostDmg *= 1.6; s.maxHp += 80; s.hp += 80; s.armor = Math.min(0.75, s.armor + 0.11); s.regen += 3.0; }
   },
   {
-    id: 46, name: "Apocalypse glaciaire", req: [5, 7],
+    id: 46, name: "Boréal Essaim", req: [5, 7],
     desc: "Givre massif (+65 px), dégâts gel ×1,8 et onde de choc tous les 4 tirs",
     apply: s => { s.frostR += 65; s.frostDmg *= 1.8; s.nova += 2; s.novaEvery = 4; }
   },
   {
-    id: 47, name: "Gel vampirique", req: [5, 8],
+    id: 47, name: "Boréal Sanguinaire", req: [5, 8],
     desc: "Givre +60 px, dégâts gel ×1,65, +5 % vol de vie et +15 % crit",
     apply: s => { s.frostR += 60; s.frostDmg *= 1.65; s.lifesteal += 0.05; s.crit = Math.min(0.90, s.crit + 0.15); }
   },
   {
-    id: 48, name: "Blizzard éclair", req: [5, 9],
+    id: 48, name: "Boréal Foudre", req: [5, 9],
     desc: "Givre +60 px, dégâts gel ×1,6, +18 % vitesse, -18 % recharge esquive et onde de choc tous les 4 tirs",
     apply: s => { s.frostR += 60; s.frostDmg *= 1.6; s.speed *= 1.18; s.dashCd *= 0.82; s.nova += 1; s.novaEvery = 4; }
   },
   {
-    id: 49, name: "Permafrost sacré", req: [5, 10],
+    id: 49, name: "Boréal Éternel", req: [5, 10],
     desc: "Givre +65 px, dégâts gel ×1,65, +3,2 PV/s régénération et +70 PV max",
     apply: s => { s.frostR += 65; s.frostDmg *= 1.65; s.regen += 3.2; s.maxHp += 70; s.hp += 70; }
   },
   {
-    id: 50, name: "Orage cryogénique", req: [5, 11],
+    id: 50, name: "Boréal Orion", req: [5, 11],
     desc: "Givre +60 px, dégâts gel ×1,6, +2 drones, +1 projectile et onde de choc tous les 4 tirs",
     apply: s => { s.frostR += 60; s.frostDmg *= 1.6; s.drone += 2; s.multi += 1; s.nova += 1; s.novaEvery = 4; }
   },
   {
-    id: 51, name: "Citadelle autonome", req: [6, 7],
+    id: 51, name: "Citadelle Essaim", req: [6, 7],
     desc: "+2 drones, +80 PV max, +11 % armure, +3,0 PV/s régén et explosions +50 %",
     apply: s => { s.drone += 2; s.maxHp += 80; s.hp += 80; s.armor = Math.min(0.75, s.armor + 0.11); s.regen += 3.0; s.corpseExp += 0.50; }
   },
   {
-    id: 52, name: "Colosse immortel", req: [6, 8],
+    id: 52, name: "Citadelle Sanguinaire", req: [6, 8],
     desc: "+80 PV max, +11 % armure, +5 % vol de vie et +15 % crit",
     apply: s => { s.maxHp += 80; s.hp += 80; s.armor = Math.min(0.75, s.armor + 0.11); s.lifesteal += 0.05; s.crit = Math.min(0.90, s.crit + 0.15); }
   },
   {
-    id: 53, name: "Mastodonte véloce", req: [6, 9],
+    id: 53, name: "Citadelle Foudre", req: [6, 9],
     desc: "+75 PV max, +10 % armure, +18 % vitesse, -18 % recharge esquive et +65 px aimant",
     apply: s => { s.maxHp += 75; s.hp += 75; s.armor = Math.min(0.75, s.armor + 0.10); s.speed *= 1.18; s.dashCd *= 0.82; s.magnet += 65; }
   },
   {
-    id: 54, name: "Forteresse divine", req: [6, 10],
+    id: 54, name: "Citadelle Éternel", req: [6, 10],
     desc: "+95 PV max, +12 % armure et +4,2 PV/s régénération",
     apply: s => { s.maxHp += 95; s.hp += 95; s.armor = Math.min(0.75, s.armor + 0.12); s.regen += 4.2; }
   },
   {
-    id: 55, name: "Dreadnought blindé", req: [6, 11],
+    id: 55, name: "Citadelle Orion", req: [6, 11],
     desc: "+80 PV max, +11 % armure, +2 drones, +1 projectile et +2,8 PV/s régén",
     apply: s => { s.maxHp += 80; s.hp += 80; s.armor = Math.min(0.75, s.armor + 0.11); s.drone += 2; s.multi += 1; s.regen += 2.8; }
   },
   {
-    id: 56, name: "Nuée vampirique", req: [7, 8],
+    id: 56, name: "Essaim Sanguinaire", req: [7, 8],
     desc: "+2 drones, +5 % vol de vie, +15 % crit et explosions +50 %",
     apply: s => { s.drone += 2; s.lifesteal += 0.05; s.crit = Math.min(0.90, s.crit + 0.15); s.corpseExp += 0.50; }
   },
   {
-    id: 57, name: "Essaim supersonique", req: [7, 9],
+    id: 57, name: "Essaim Foudre", req: [7, 9],
     desc: "+2 drones, +18 % vitesse, -18 % recharge esquive, +65 px aimant et explosions +45 %",
     apply: s => { s.drone += 2; s.speed *= 1.18; s.dashCd *= 0.82; s.magnet += 65; s.corpseExp += 0.45; }
   },
   {
-    id: 58, name: "Ruche éternelle", req: [7, 10],
+    id: 58, name: "Essaim Éternel", req: [7, 10],
     desc: "+2 drones, +3,2 PV/s régénération, +70 PV max et explosions +50 %",
     apply: s => { s.drone += 2; s.regen += 3.2; s.maxHp += 70; s.hp += 70; s.corpseExp += 0.50; }
   },
   {
-    id: 59, name: "Armada apocalyptique", req: [7, 11],
+    id: 59, name: "Essaim Orion", req: [7, 11],
     desc: "+3 drones autonomes, +2 projectiles et explosions +55 %",
     apply: s => { s.drone += 3; s.multi += 2; s.corpseExp += 0.55; }
   },
   {
-    id: 60, name: "Prédateur fantôme", req: [8, 9],
+    id: 60, name: "Sanguinaire Foudre", req: [8, 9],
     desc: "+5 % vol de vie, +16 % crit, +0,45× dégâts crit, +20 % vitesse et -20 % recharge esquive",
     apply: s => { s.lifesteal += 0.05; s.crit = Math.min(0.90, s.crit + 0.16); s.critMult += 0.45; s.speed *= 1.20; s.dashCd *= 0.80; }
   },
   {
-    id: 61, name: "Avatar éternel", req: [8, 10],
+    id: 61, name: "Sanguinaire Éternel", req: [8, 10],
     desc: "+5 % vol de vie, +3,5 PV/s régénération, +75 PV max et +14 % crit",
     apply: s => { s.lifesteal += 0.05; s.regen += 3.5; s.maxHp += 75; s.hp += 75; s.crit = Math.min(0.90, s.crit + 0.14); }
   },
   {
-    id: 62, name: "Essaim sanguinaire", req: [8, 11],
+    id: 62, name: "Sanguinaire Orion", req: [8, 11],
     desc: "+2 drones, +1 projectile, +5 % vol de vie et +16 % crit",
     apply: s => { s.drone += 2; s.multi += 1; s.lifesteal += 0.05; s.crit = Math.min(0.90, s.crit + 0.16); }
   },
   {
-    id: 63, name: "Juggernaut cinétique", req: [9, 10],
+    id: 63, name: "Foudre Éternel", req: [9, 10],
     desc: "+18 % vitesse, -20 % recharge esquive, +3,2 PV/s régénération, +70 PV max et +65 px aimant",
     apply: s => { s.speed *= 1.18; s.dashCd *= 0.80; s.regen += 3.2; s.maxHp += 70; s.hp += 70; s.magnet += 65; }
   },
   {
-    id: 64, name: "Tempête cybernétique", req: [9, 11],
+    id: 64, name: "Foudre Orion", req: [9, 11],
     desc: "+2 drones, +1 projectile, +18 % vitesse, -18 % recharge esquive et +20 % vitesse tirs",
     apply: s => { s.drone += 2; s.multi += 1; s.speed *= 1.18; s.dashCd *= 0.82; s.projSpd *= 1.20; }
   },
   {
-    id: 65, name: "Forteresse orbitale", req: [10, 11],
+    id: 65, name: "Éternel Orion", req: [10, 11],
     desc: "+2 drones, +1 projectile, +3,5 PV/s régénération et +75 PV max",
     apply: s => { s.drone += 2; s.multi += 1; s.regen += 3.5; s.maxHp += 75; s.hp += 75; }
   }

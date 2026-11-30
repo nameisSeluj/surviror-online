@@ -20,6 +20,13 @@ function rollRarity(lvl) {
   return 0;
 }
 
+function isComboConsumed(player, cmbId) {
+  return Object.keys(player.superCombos).some(sid => {
+    const sup = SUPER_COMBOS[sid];
+    return sup && sup.req.includes(cmbId);
+  });
+}
+
 function getUpgradeHint(player, uIdx) {
   const activeComboCount = Object.keys(player.combos).length;
   const hasMaxSuper = Object.keys(player.superCombos).length >= MAX_SUPER_COMBOS;
@@ -27,6 +34,8 @@ function getUpgradeHint(player, uIdx) {
 
   for (const cmb of COMBOS) {
     if (!cmb.req.includes(uIdx)) continue;
+    if (isComboConsumed(player, cmb.id)) continue;
+
     const isUnlocked = Object.prototype.hasOwnProperty.call(player.combos, cmb.id);
     if (!isUnlocked && activeComboCount >= MAX_COMBOS) continue;
 
@@ -58,44 +67,17 @@ function getUpgradeHint(player, uIdx) {
 }
 
 function offerUpgrades(player, lvl) {
-  const activeComboCount = Object.keys(player.combos).length;
-
-  const pool = UPGRADES.map((_, idx) => {
-    let weight = 10;
-    for (const cmb of COMBOS) {
-      if (!cmb.req.includes(idx)) continue;
-      const isUnlocked = Object.prototype.hasOwnProperty.call(player.combos, cmb.id);
-      if (!isUnlocked && activeComboCount >= MAX_COMBOS) continue;
-
-      const other = cmb.req[0] === idx ? cmb.req[1] : cmb.req[0];
-      if ((player.inv[other] || 0) > (player.inv[idx] || 0)) weight += 16;
-      else if ((player.inv[other] || 0) > 0) weight += 6;
-    }
-    return { idx, weight };
-  });
-
-  const picked = [];
-  while (picked.length < 3 && pool.length > 0) {
-    const totalW = pool.reduce((s, item) => s + item.weight, 0);
-    let r = Math.random() * totalW;
-    let chosenPos = 0;
-    for (let i = 0; i < pool.length; i++) {
-      r -= pool[i].weight;
-      if (r <= 0) {
-        chosenPos = i;
-        break;
-      }
-    }
-    picked.push(pool[chosenPos].idx);
-    pool.splice(chosenPos, 1);
+  const pool = UPGRADES.map((_, i) => i);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
   }
 
-  player.ch = picked.map(uIdx => {
+  player.ch = pool.slice(0, 3).map(uIdx => {
     const rarIdx = rollRarity(lvl);
-    const rar = RARITIES[rarIdx];
+    const rar = RARITIES[rarIdx] || RARITIES[0];
     const up = UPGRADES[uIdx];
-    const hint = getUpgradeHint(player, uIdx);
-    return [uIdx, up.short, up.desc(rar.mult), hint, rarIdx];
+    return [uIdx, up.short, up.desc(rar.mult), getUpgradeHint(player, uIdx), rarIdx];
   });
   player.pickTimer = PICK_TIMEOUT;
 }
@@ -117,8 +99,13 @@ function applyUpgrade(room, player, choice) {
   up.apply(player.S, rar.mult);
   player.inv[uIdx] = (player.inv[uIdx] || 0) + 1;
 
+  let triggeredCombo = null;
+  let triggeredSuper = null;
+
   for (const cmb of COMBOS) {
     if (!cmb.req.includes(uIdx)) continue;
+    if (isComboConsumed(player, cmb.id)) continue;
+
     const isUnlocked = Object.prototype.hasOwnProperty.call(player.combos, cmb.id);
     if (!isUnlocked && Object.keys(player.combos).length >= MAX_COMBOS) continue;
 
@@ -126,10 +113,11 @@ function applyUpgrade(room, player, choice) {
     const c1 = player.inv[cmb.req[1]] || 0;
     const targetLvl = Math.min(c0, c1);
     const curLvl = player.combos[cmb.id] || 0;
+
     if (targetLvl > curLvl) {
       player.combos[cmb.id] = targetLvl;
       cmb.apply(player.S, targetLvl);
-      room.ev.push([player.x, player.y, 5, player.i]);
+      triggeredCombo = { id: cmb.id, lvl: targetLvl };
     }
   }
 
@@ -139,10 +127,20 @@ function applyUpgrade(room, player, choice) {
       if ((player.combos[sup.req[0]] || 0) >= 1 && (player.combos[sup.req[1]] || 0) >= 1) {
         player.superCombos[sup.id] = 1;
         sup.apply(player.S);
-        room.ev.push([player.x, player.y, 6, player.i]);
+        // Retire les deux combos consommés par la fusion
+        delete player.combos[sup.req[0]];
+        delete player.combos[sup.req[1]];
+        triggeredSuper = sup;
         break;
       }
     }
+  }
+
+  // Priorité au super-combo (rouge), sinon combo (jaune), sinon rien
+  if (triggeredSuper) {
+    room.ev.push([Math.round(player.x), Math.round(player.y), 6, player.i, triggeredSuper.id]);
+  } else if (triggeredCombo) {
+    room.ev.push([Math.round(player.x), Math.round(player.y), 5, player.i, triggeredCombo.id, triggeredCombo.lvl]);
   }
 }
 

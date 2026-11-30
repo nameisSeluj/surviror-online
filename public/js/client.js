@@ -214,7 +214,14 @@
         Render.burst(v[0], v[1], isSup ? "#e05656" : "#e5a93c", isSup ? 32 : 20, false);
         Render.addRing(v[0], v[1], isSup ? 95 : 65, isSup ? "#e05656" : "#e5a93c", 3.5);
         if (v[3] === d.me) {
-          UI.toast(isSup ? "SUPER-COMBO ACTIVÉ !" : "COMBO ACTIVÉ !", isSup ? "#ff9e9e" : "#e5a93c");
+          if (isSup) {
+            var supObj = App.ency && App.ency.super_combos && App.ency.super_combos[v[4]];
+            UI.toast("✦ " + (supObj ? supObj.name : "SUPER-COMBO ACTIVÉ !"), "#ff4d4d");
+          } else {
+            var cmbObj = App.ency && App.ency.combos && App.ency.combos[v[4]];
+            var lvlTxt = (v[5] && v[5] > 1) ? (" Niv. " + v[5]) : "";
+            UI.toast("★ " + (cmbObj ? cmbObj.name + lvlTxt : "COMBO ACTIVÉ !"), "#ffd166");
+          }
           if (window.SoundFX) SoundFX.combo(isSup);
         }
         return;

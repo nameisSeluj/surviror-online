@@ -220,7 +220,8 @@ function tickRoom(r, onVictory) {
     if (p.S.drone > 0 && r.E.length) {
       p.droneCd -= DT;
       if (p.droneCd <= 0) {
-        p.droneCd = 0.95 / p.S.drone;
+        const effRate = Math.max(0.1, (p.S.rate || 1) * rateMult);
+        p.droneCd = (0.95 / p.S.drone) / effRate;
         let target = null, bestD2 = 1e9;
         for (const e of r.E) {
           const d2 = dist2(e.x, e.y, p.x, p.y);
@@ -399,7 +400,7 @@ function tickRoom(r, onVictory) {
   for (const p of live) if (p.S.orb > 0) {
     const orbRad = Math.min(115, p.S.orbRad || 58);
     const hitPad = 8 * (p.S.orbSize || 1.0);
-    const bladeDmg = 0.90 * getEffectiveDmgMult(p) * (p.S.orbDmgMult || 1.0);
+    const bladeDmg = 1.15 * getEffectiveDmgMult(p) * (p.S.orbDmgMult || 1.0);
     for (let k = 0; k < p.S.orb; k++) {
       const a = r.t * 2.5 * p.S.orbSpd + k * TAU / p.S.orb;
       const bx = p.x + Math.cos(a) * orbRad;
@@ -409,7 +410,7 @@ function tickRoom(r, onVictory) {
         if (dist2(e.x, e.y, bx, by) < rad * rad) {
           const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
           hitEnemy(r, e, isCrit ? bladeDmg * p.S.critMult : bladeDmg, p.i, isCrit);
-          e.bc = 0.30;
+          e.bc = 0.28;
         }
       }
     }
