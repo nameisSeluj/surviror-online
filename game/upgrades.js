@@ -55,11 +55,9 @@ function getUpgradeHint(player, uIdx) {
         }
       }
 
-      if (!fallbackHint || fallbackHint.type === "hint") {
+      if (!fallbackHint) {
         fallbackHint = { type: "fuse", txt: `COMBO : ${cmb.name} N.${nextLvl}` };
       }
-    } else if (!fallbackHint) {
-      fallbackHint = { type: "hint", txt: `Synergie : ${UPGRADES[other].short}` };
     }
   }
 
