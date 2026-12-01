@@ -22,8 +22,14 @@
       "package.json"
     ],
     "win": {
-      "target": ["zip", "dir"],
+      "target": [
+        "zip",
+        "dir"
+      ],
       "icon": "public/logo.jpg"
     }
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
   }
 }
