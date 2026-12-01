@@ -1,13 +1,29 @@
 {
-  "name": "survivor-squad",
-  "version": "1.7.0",
-  "description": "Jeu multijoueur coopératif de survie par vagues",
-  "main": "server.js",
+  "name": "castle-unbound",
+  "version": "1.8",
+  "main": "electron-main.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "desktop": "electron .",
+    "build:itch": "electron-builder --win zip",
+    "build:steam": "electron-builder --win dir"
   },
-  "dependencies": {
-    "pg": "^8.13.0",
-    "ws": "^8.18.0"
+  "build": {
+    "appId": "com.survivorsquad.game",
+    "productName": "Survivor Squad",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron-main.js",
+      "server.js",
+      "game/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": ["zip", "dir"],
+      "icon": "public/logo.jpg"
+    }
   }
 }

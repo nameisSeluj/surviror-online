@@ -327,8 +327,8 @@ window.UI = (function () {
 
     ov.style.display = "flex";
     ov.innerHTML = '<div class="pn">' +
-      "<h2>Survivor Squad</h2>" +
-      "<p>Reconquête du Château Maudit · Coop jusqu’à 6 joueurs · 50 vagues · Boss &amp; Ranked</p>" + +
+      '<img src="/logo.jpg" alt="Castle Unbound" class="home-logo">' +
+      "<p>Reconquête du Château Maudit · Coop jusqu’à 6 joueurs · 50 vagues · Boss &amp; Ranked</p>" +
       (errMsg ? '<div class="auth-err">' + esc(errMsg) + "</div>" : "") +
       rejoinHtml +
       authHtml +
