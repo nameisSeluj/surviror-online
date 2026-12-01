@@ -30,6 +30,7 @@ function isComboConsumed(player, cmbId) {
 function getUpgradeHint(player, uIdx) {
   const activeComboCount = Object.keys(player.combos).length;
   const hasMaxSuper = Object.keys(player.superCombos).length >= MAX_SUPER_COMBOS;
+  const nextUCount = (player.inv[uIdx] || 0) + 1;
   let fallbackHint = null;
 
   for (const cmb of COMBOS) {
@@ -40,23 +41,25 @@ function getUpgradeHint(player, uIdx) {
     if (!isUnlocked && activeComboCount >= MAX_COMBOS) continue;
 
     const other = cmb.req[0] === uIdx ? cmb.req[1] : cmb.req[0];
+    const otherCount = player.inv[other] || 0;
+    const curLvl = player.combos[cmb.id] || 0;
+    const targetLvl = Math.min(nextUCount, otherCount);
 
-    if ((player.inv[other] || 0) > 0) {
-      const nextLvl = (player.combos[cmb.id] || 0) + 1;
-
-      if (!hasMaxSuper) {
+    // N'affiche le badge que si le combo gagne réellement un niveau
+    if (targetLvl > curLvl) {
+      if (!hasMaxSuper && targetLvl === 1) {
         for (const sup of SUPER_COMBOS) {
           if (sup.req.includes(cmb.id) && !player.superCombos[sup.id]) {
             const otherCmb = sup.req[0] === cmb.id ? sup.req[1] : sup.req[0];
             if ((player.combos[otherCmb] || 0) >= 1) {
-              return { type: "sup", txt: `FUSION : ${sup.name}` };
+              return { type: "sup", txt: `SUPER-COMBO : ${sup.name}` };
             }
           }
         }
       }
 
       if (!fallbackHint) {
-        fallbackHint = { type: "fuse", txt: `COMBO : ${cmb.name} N.${nextLvl}` };
+        fallbackHint = { type: "fuse", txt: `COMBO : ${cmb.name} N.${targetLvl}` };
       }
     }
   }

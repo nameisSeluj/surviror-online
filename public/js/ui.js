@@ -123,6 +123,7 @@ window.UI = (function () {
     var el = document.createElement("div");
     el.className = "t";
     el.style.color = col || "#e5a93c";
+    el.style.borderColor = col || "#e5a93c";
     el.textContent = txt;
     tt.appendChild(el);
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2150);
@@ -690,9 +691,12 @@ window.UI = (function () {
       var uIdx = c[0], uTitle = c[1], uDesc = c[2], hint = c[3], rarIdx = c[4] || 0;
       var rar = rarities[rarIdx] || { name: "Commun", col: "#b8aea0" };
       var tagHtml = "";
-      if (hint && hint.txt) {
-        var cls = (hint.type === "fuse" || hint.type === "sup") ? "cmbTag fuse" : "cmbTag";
-        tagHtml = '<div class="' + cls + '">' + esc(hint.txt) + "</div>";
+      if (hint && hint.txt && (hint.type === "fuse" || hint.type === "sup")) {
+        var isSup = hint.type === "sup";
+        var tagStyle = isSup
+          ? "background:rgba(224,86,86,.24);border:1px solid #e05656;color:#ff6b6b;"
+          : "background:rgba(229,169,60,.22);border:1px solid #e5a93c;color:#ffd166;";
+        tagHtml = '<div class="cmbTag fuse" style="' + tagStyle + '">' + esc(hint.txt) + "</div>";
       }
       return '<button type="button" data-slot="' + slot + '" style="--rar-col:' + rar.col + '">' +
         "<i>[" + (slot + 1) + "]</i>" +
