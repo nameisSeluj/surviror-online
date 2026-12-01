@@ -116,55 +116,254 @@ window.Sprites = (function () {
     var tid = theme ? theme.id : 0;
     if (BG_CACHE[tid]) return BG_CACHE[tid];
 
-    var bgColor = (theme && theme.bg) || "#221e1a";
-    var rgb = (theme && theme.tile) || [35, 31, 27];
-    var borderCol = (theme && theme.border) || "#463b30";
+    var bgColor = (theme && theme.bg) || "#211c18";
+    var rgb = (theme && theme.tile) || [38, 33, 29];
+    var borderCol = (theme && theme.border) || "#5c4938";
     var accentCol = (theme && theme.accent) || "#e5a93c";
+    var riftCol = (theme && theme.rift) || "#ff7b29";
 
-    var bg = document.createElement("canvas"); bg.width = W; bg.height = H;
+    var bg = document.createElement("canvas");
+    bg.width = W;
+    bg.height = H;
     var g = bg.getContext("2d");
-    g.fillStyle = bgColor; g.fillRect(0, 0, W, H);
-    var ts = 48;
+
+    // 1. Dalles de pierre taillée du château
+    g.fillStyle = bgColor;
+    g.fillRect(0, 0, W, H);
+    var ts = 64;
     for (var y = 0; y < H; y += ts) {
-      for (var x = 0; x < W; x += ts) {
-        var v = ((x * 17 + y * 31 + tid * 13) % 11) - 5;
-        g.fillStyle = "rgb(" + Math.max(8, rgb[0] + v) + "," + Math.max(8, rgb[1] + v) + "," + Math.max(8, rgb[2] + v) + ")";
-        g.fillRect(x + 1, y + 1, ts - 2, ts - 2);
-        // Reflet subtil en coin de dalle
-        g.fillStyle = "rgba(255,255,255,.025)";
-        g.fillRect(x + 2, y + 2, ts - 4, 2);
+      var rowShift = ((y / ts) % 2) * (ts / 2);
+      for (var x = -ts; x < W + ts; x += ts) {
+        var tx = x + rowShift;
+        var hash = Math.abs(Math.sin((tx * 12.9898 + y * 78.233 + tid * 37.1) * 0.01) * 43758.5453);
+        var v = Math.floor((hash % 1) * 12) - 6;
+        g.fillStyle = "rgb(" + Math.max(10, rgb[0] + v) + "," + Math.max(10, rgb[1] + v) + "," + Math.max(10, rgb[2] + v) + ")";
+        g.fillRect(tx + 1.5, y + 1.5, ts - 3, ts - 3);
+
+        // Chanfrein supérieur et ombre de joint
+        g.fillStyle = "rgba(255,255,255,0.03)";
+        g.fillRect(tx + 2, y + 2, ts - 4, 2);
+        g.fillStyle = "rgba(0,0,0,0.28)";
+        g.fillRect(tx + 2, y + ts - 3, ts - 4, 2);
+
+        // Fissures et dalles brisées aléatoires
+        if ((hash % 1) > 0.78) {
+          g.strokeStyle = "rgba(8,6,5,0.45)";
+          g.lineWidth = 1.4;
+          g.beginPath();
+          g.moveTo(tx + 12, y + 14);
+          g.lineTo(tx + 28, y + 31);
+          g.lineTo(tx + 44, y + 26);
+          g.stroke();
+        }
       }
     }
 
-    // Rosace géométrique centrale assortie au thème
-    g.save();
-    g.strokeStyle = accentCol;
-    g.globalAlpha = 0.14;
-    g.lineWidth = 2;
-    g.beginPath(); g.arc(W / 2, H / 2, 115, 0, TAU); g.stroke();
-    g.beginPath(); g.arc(W / 2, H / 2, 195, 0, TAU); g.stroke();
-    for (var i = 0; i < 8; i++) {
-      var ang = (i * TAU) / 8;
+    // 2. Allées royales pavées menant au sanctuaire central
+    g.fillStyle = "rgba(255, 240, 215, 0.025)";
+    g.fillRect(W / 2 - 76, 26, 152, H - 52);
+    g.fillRect(26, H / 2 - 76, W - 52, 152);
+
+    // 3. Détails narratifs : bannières royales déchirées, grilles de crypte & cercles d'invocation
+    var banners = [
+      [W / 2 - 125, 44], [W / 2 + 95, 44],
+      [W / 2 - 125, H - 96], [W / 2 + 95, H - 96]
+    ];
+    banners.forEach(function (bn) {
+      g.fillStyle = "#5c1d24";
       g.beginPath();
-      g.moveTo(W / 2 + Math.cos(ang) * 115, H / 2 + Math.sin(ang) * 115);
-      g.lineTo(W / 2 + Math.cos(ang) * 195, H / 2 + Math.sin(ang) * 195);
+      g.moveTo(bn[0], bn[1]);
+      g.lineTo(bn[0] + 30, bn[1]);
+      g.lineTo(bn[0] + 26, bn[1] + 48);
+      g.lineTo(bn[0] + 15, bn[1] + 36);
+      g.lineTo(bn[0] + 4, bn[1] + 52);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = accentCol;
+      g.lineWidth = 1.2;
+      g.stroke();
+    });
+
+    // Grilles des cryptes souterraines
+    var grates = [[430, 560], [1170, 560], [800, 230], [800, 890]];
+    grates.forEach(function (gr) {
+      g.fillStyle = "#0b0908";
+      g.fillRect(gr[0] - 22, gr[1] - 22, 44, 44);
+      g.strokeStyle = "#3a322b";
+      g.lineWidth = 2;
+      g.strokeRect(gr[0] - 22, gr[1] - 22, 44, 44);
+      for (var k = -14; k <= 14; k += 7) {
+        g.beginPath();
+        g.moveTo(gr[0] + k, gr[1] - 20);
+        g.lineTo(gr[0] + k, gr[1] + 20);
+        g.stroke();
+      }
+    });
+
+    // 4. La Grande Rosace Rituelle fracturée au cœur du château
+    var cx = W / 2, cy = H / 2;
+    g.save();
+    g.fillStyle = "rgba(10, 8, 7, 0.35)";
+    g.beginPath(); g.arc(cx, cy, 175, 0, TAU); g.fill();
+
+    g.strokeStyle = accentCol;
+    g.globalAlpha = 0.28;
+    g.lineWidth = 3;
+    g.beginPath(); g.arc(cx, cy, 172, 0, TAU); g.stroke();
+    g.lineWidth = 1.6;
+    g.beginPath(); g.arc(cx, cy, 148, 0, TAU); g.stroke();
+    g.beginPath(); g.arc(cx, cy, 86, 0, TAU); g.stroke();
+
+    // Étoile runique à 8 branches
+    for (var i = 0; i < 8; i++) {
+      var a1 = (i * TAU) / 8;
+      var a2 = ((i + 3) * TAU) / 8;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a1) * 148, cy + Math.sin(a1) * 148);
+      g.lineTo(cx + Math.cos(a2) * 148, cy + Math.sin(a2) * 148);
+      g.stroke();
+    }
+
+    // Failles d'invocation irradiant depuis le centre
+    g.globalAlpha = 0.45;
+    g.strokeStyle = riftCol;
+    g.lineWidth = 2.4;
+    for (var f = 0; f < 6; f++) {
+      var fa = f * (TAU / 6) + 0.35;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(fa) * 18, cy + Math.sin(fa) * 18);
+      g.lineTo(cx + Math.cos(fa + 0.08) * 75, cy + Math.sin(fa + 0.08) * 75);
+      g.lineTo(cx + Math.cos(fa - 0.06) * 135, cy + Math.sin(fa - 0.06) * 135);
       g.stroke();
     }
     g.restore();
 
-    var vg = g.createRadialGradient(W / 2, H / 2, W * 0.25, W / 2, H / 2, W * 0.68);
-    vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(8,6,5,.58)");
-    g.fillStyle = vg; g.fillRect(0, 0, W, H);
-    g.strokeStyle = "#120f0c"; g.lineWidth = 6; g.strokeRect(3, 3, W - 6, H - 6);
-    g.strokeStyle = borderCol; g.lineWidth = 2.5; g.strokeRect(6, 6, W - 12, H - 12);
+    // 5. Remparts d'enceinte épais du château (26 px) + créneaux + herse nord brisée
+    g.fillStyle = "#161310";
+    g.fillRect(0, 0, W, 26);
+    g.fillRect(0, H - 26, W, 26);
+    g.fillRect(0, 0, 26, H);
+    g.fillRect(W - 26, 0, 26, H);
+
+    g.strokeStyle = borderCol;
+    g.lineWidth = 2.5;
+    g.strokeRect(25, 25, W - 50, H - 50);
+
+    // Créneaux et contreforts le long des remparts
+    g.fillStyle = "#2b241e";
+    for (var mx = 32; mx < W - 48; mx += 48) {
+      g.fillRect(mx, 4, 28, 17);
+      g.fillRect(mx, H - 21, 28, 17);
+    }
+    for (var my = 32; my < H - 48; my += 48) {
+      g.fillRect(4, my, 17, 28);
+      g.fillRect(W - 21, my, 17, 28);
+    }
+
+    // Grande herse brisée au nord (entrée forcée par l'escouade)
+    g.fillStyle = "#0b0908";
+    g.fillRect(cx - 64, 0, 128, 26);
+    g.strokeStyle = "#7a6c5d";
+    g.lineWidth = 3;
+    for (var bx = cx - 52; bx <= cx + 52; bx += 17) {
+      var brokenLen = (bx === cx - 18 || bx === cx - 1) ? 10 : 22;
+      g.beginPath();
+      g.moveTo(bx, 0);
+      g.lineTo(bx, brokenLen);
+      g.stroke();
+    }
 
     BG_CACHE[tid] = bg;
     return bg;
   }
 
+  function drawObstacle(ctx, obs, theme, tt) {
+    var borderCol = (theme && theme.border) || "#5c4938";
+    var accentCol = (theme && theme.accent) || "#e5a93c";
+    var riftCol = (theme && theme.rift) || "#ff7b29";
+
+    if (obs.shape === "circle") {
+      var x = obs.x, y = obs.y, r = obs.r;
+      var h3d = obs.kind === "rune_pillar" ? 20 : 12;
+
+      // Ombre portée
+      ctx.fillStyle = "rgba(8, 6, 5, 0.52)";
+      ctx.beginPath();
+      ctx.ellipse(x + 4, y + r * 0.65, r * 1.12, r * 0.55, 0, 0, TAU);
+      ctx.fill();
+
+      // Fût en pierre (relief 2.5D)
+      ctx.fillStyle = "#26201b";
+      ctx.strokeStyle = "#120d0a";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(x, y - h3d * 0.4, r, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sommet brisé
+      ctx.fillStyle = "#3a3129";
+      ctx.beginPath();
+      ctx.arc(x, y - h3d, r * 0.92, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      if (obs.kind === "rune_pillar") {
+        // Rune de confinement fissurée sur le pilier
+        ctx.strokeStyle = riftCol;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y - h3d, r * 0.48, 0.3, Math.PI * 1.65);
+        ctx.stroke();
+      } else if (obs.kind === "brazier") {
+        // Vasque de feu / braises animées
+        var flicker = 1 + Math.sin(tt * 11 + x) * 0.14;
+        ctx.fillStyle = riftCol;
+        ctx.beginPath();
+        ctx.arc(x, y - h3d, r * 0.56 * flicker, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = "#ffd166";
+        ctx.beginPath();
+        ctx.arc(x, y - h3d, r * 0.28 * flicker, 0, TAU);
+        ctx.fill();
+      }
+      return;
+    }
+
+    // Mur de rempart effondré (rect)
+    var rx = obs.x, ry = obs.y, rw = obs.w, rh = obs.h;
+    var wallH = 16;
+
+    // Ombre portée
+    ctx.fillStyle = "rgba(8, 6, 5, 0.52)";
+    ctx.fillRect(rx - 3, ry + 5, rw + 8, rh + 6);
+
+    // Façade avant en pierre
+    ctx.fillStyle = "#231d18";
+    ctx.strokeStyle = "#120d0a";
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(rx, ry - wallH, rw, rh + wallH);
+    ctx.strokeRect(rx, ry - wallH, rw, rh + wallH);
+
+    // Dessus du rempart avec joints de pierre
+    ctx.fillStyle = "#382f27";
+    ctx.fillRect(rx + 2, ry - wallH + 2, rw - 4, rh - 2);
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx + 2, ry - wallH + 2, rw - 4, rh - 2);
+
+    // Ornements / créneaux sur le dessus
+    ctx.fillStyle = accentCol;
+    ctx.globalAlpha = 0.22;
+    ctx.fillRect(rx + 8, ry - wallH + 6, rw - 16, 3);
+    ctx.globalAlpha = 1;
+  }
+
   return {
     CO: CO, CO_DARK: CO_DARK, EC: EC, ER: ER, BOSS_COLS: BOSS_COLS,
     UP_IMGS: UP_IMGS, drawSkinDetail: drawSkinDetail,
-    getSkinDataUrl: getSkinDataUrl, getGemSprite: getGemSprite, createArenaBg: createArenaBg
+    getSkinDataUrl: getSkinDataUrl, getGemSprite: getGemSprite, createArenaBg: createArenaBg, drawObstacle: drawObstacle
   };
 })();

@@ -1,6 +1,9 @@
 const DT = 1 / 30;
-const W = 800;
-const H = 560;
+const VIEW_W = 800;
+const VIEW_H = 560;
+const W = 1600;
+const H = 1120;
+const WALL_PAD = 26;
 const MAX_PLAYERS = 6;
 const MAX_WAVE = 50;
 const PICK_TIMEOUT = 15;
@@ -70,11 +73,61 @@ const RARITIES = [
 ];
 
 const MAP_THEMES = [
-  { id: 0, name: "Arène de Braises", waves: "1 – 10", boss: "Colosse de Braise", bg: "#221e1a", tile: [35, 31, 27], border: "#463b30", accent: "#e5a93c" },
-  { id: 1, name: "Canyon de Rouille", waves: "11 – 20", boss: "Faucheur Écarlate", bg: "#261a16", tile: [44, 28, 23], border: "#6e3b2c", accent: "#ff7b54" },
-  { id: 2, name: "Sanctuaire Abyssal", waves: "21 – 30", boss: "Léviathan Astral", bg: "#141f26", tile: [21, 35, 44], border: "#2c586e", accent: "#4cc9f0" },
-  { id: 3, name: "Marais Toxique", waves: "31 – 40", boss: "Matriarche Virulente", bg: "#182219", tile: [26, 40, 28], border: "#3b6640", accent: "#7ae582" },
-  { id: 4, name: "Citadelle d'Obsidienne", waves: "41 – 50", boss: "Seigneur du Néant", bg: "#1c1524", tile: [32, 23, 42], border: "#593b75", accent: "#c77dff" }
+  {
+    id: 0, name: "Arène de Braises", wing: "Cour d’Armes & Forges Calcinées",
+    waves: "1 – 10", boss: "Colosse de Braise",
+    lore: "L’ancienne cour d’armes où la garnison royale tenta de repousser la première marée surgie des sous-sols.",
+    bg: "#211c18", tile: [38, 33, 29], border: "#5c4938", accent: "#e5a93c", rift: "#ff7b29"
+  },
+  {
+    id: 1, name: "Canyon de Rouille", wing: "Remparts Éventrés & Lices de Fer",
+    waves: "11 – 20", boss: "Faucheur Écarlate",
+    lore: "Les murailles brisées du château, jonchées d’armes rouillées et de bannières royales déchirées.",
+    bg: "#241815", tile: [45, 29, 25], border: "#753c2e", accent: "#ff7b54", rift: "#e04836"
+  },
+  {
+    id: 2, name: "Sanctuaire Abyssal", wing: "Cryptes Englouties",
+    waves: "21 – 30", boss: "Léviathan Astral",
+    lore: "Les chapelles souterraines inondées par les eaux noires où les Nécromanciens ont tracé leurs premiers cercles.",
+    bg: "#131e26", tile: [22, 36, 46], border: "#2e5c73", accent: "#4cc9f0", rift: "#38b6ff"
+  },
+  {
+    id: 3, name: "Marais Toxique", wing: "Douves & Jardins Alchimiques",
+    waves: "31 – 40", boss: "Matriarche Virulente",
+    lore: "Les anciens jardins d’apothicaires du château, rongés par les spores et les fioles brisées.",
+    bg: "#162118", tile: [26, 41, 29], border: "#3d6b43", accent: "#7ae582", rift: "#52d66b"
+  },
+  {
+    id: 4, name: "Citadelle d'Obsidienne", wing: "Donjon Royal & Salle du Trône",
+    waves: "41 – 50", boss: "Seigneur du Néant",
+    lore: "Le cœur du château : la rosace rituelle fracturée d’où les entités de l’abîme continuent d’affluer.",
+    bg: "#1a1322", tile: [33, 24, 44], border: "#613f80", accent: "#c77dff", rift: "#b54cff"
+  }
+];
+
+// Obstacles du château (la rosace centrale en 800, 560 reste dégagée)
+const MAP_OBSTACLES = [
+  // 4 Piliers de confinement brisés autour du cercle rituel central
+  { id: "p1", shape: "circle", kind: "rune_pillar", x: 615, y: 415, r: 26 },
+  { id: "p2", shape: "circle", kind: "rune_pillar", x: 985, y: 415, r: 26 },
+  { id: "p3", shape: "circle", kind: "rune_pillar", x: 615, y: 705, r: 26 },
+  { id: "p4", shape: "circle", kind: "rune_pillar", x: 985, y: 705, r: 26 },
+
+  // 4 Murs de remparts effondrés dans les ailes
+  { id: "w1", shape: "rect", kind: "ruin_wall", x: 340, y: 265, w: 135, h: 34 },
+  { id: "w2", shape: "rect", kind: "ruin_wall", x: 1125, y: 265, w: 135, h: 34 },
+  { id: "w3", shape: "rect", kind: "ruin_wall", x: 340, y: 821, w: 135, h: 34 },
+  { id: "w4", shape: "rect", kind: "ruin_wall", x: 1125, y: 821, w: 135, h: 34 },
+
+  // 2 Contreforts latéraux est/ouest
+  { id: "w5", shape: "rect", kind: "ruin_wall", x: 245, y: 495, w: 34, h: 130 },
+  { id: "w6", shape: "rect", kind: "ruin_wall", x: 1321, y: 495, w: 34, h: 130 },
+
+  // 4 Braseros de pierre aux quatre coins de la salle
+  { id: "b1", shape: "circle", kind: "brazier", x: 205, y: 175, r: 22 },
+  { id: "b2", shape: "circle", kind: "brazier", x: 1395, y: 175, r: 22 },
+  { id: "b3", shape: "circle", kind: "brazier", x: 205, y: 945, r: 22 },
+  { id: "b4", shape: "circle", kind: "brazier", x: 1395, y: 945, r: 22 }
 ];
 
 const CLASSES = [
@@ -679,9 +732,21 @@ const BOSSES_INFO = [
 
 const INITIAL_PATCH_NOTES = [
   {
-    version: "v1.7 — Évolution & Ranked Elo",
-    date_label: "28 Nov. 2026",
+    version: "v1.8 - La Chute du Château & Grande Arène",
+    date_label: "01 Dec. 2026",
     is_latest: true,
+    items: [
+      "Lore : intégration de l’histoire du château tombé aux mains des monstres invoqués (accueil, HUD en partie et nouvel onglet « Chroniques » dans l’encyclopédie).",
+      "Carte étendue (1600 × 1120) : arène quatre fois plus grande avec caméra fluide centrée sur le joueur, mini-carte tactique en bas à droite et indicateurs hors-champ pour les boss et alliés à terre.",
+      "Architecture & obstacles 2.5D : ajout de la rosace rituelle centrale, des bannières déchirées, de la herse brisée, ainsi que de 14 obstacles physiques (quatre piliers runiques, six remparts effondrés et quatre braseros) qui bloquent les déplacements et font rebondir les tirs Ricochet.",
+      "Les Cinq Ailes du Château : chaque palier de 10 vagues affiche désormais l’aile correspondante (Cour d’Armes, Remparts Éventrés, Cryptes Englouties, Douves Alchimiques, Donjon Royal) et son récit.",
+      "Équilibrage Ranked : temps de référence ajusté à 35 min (au lieu de 20 min) pour les parties longues, gain minimum garanti à +35 Elo par victoire et placement minimum à 1020 Elo (rang Argent) dès la première victoire."
+    ]
+  },
+  {
+    version: "v1.7 - Évolution & Ranked Elo",
+    date_label: "28 Nov. 2026",
+    is_latest: false,
     items: [
       "Base de données PostgreSQL persistante via Railway et reconnexion automatique aux parties en cours.",
       "Choix automatique des améliorations au bout de 15 secondes si aucun bonus n’est sélectionné.",
@@ -693,7 +758,7 @@ const INITIAL_PATCH_NOTES = [
     ]
   },
   {
-    version: "v1.6 — HUD Latéral & Maîtrise",
+    version: "v1.6 - HUD Latéral & Maîtrise",
     date_label: "24 Nov. 2026",
     is_latest: false,
     items: [
@@ -704,7 +769,7 @@ const INITIAL_PATCH_NOTES = [
 ];
 
 module.exports = {
-  DT, W, H, MAX_PLAYERS, MAX_WAVE, PICK_TIMEOUT, RECONNECT_GRACE,
+  DT, VIEW_W, VIEW_H, WALL_PAD, MAP_OBSTACLES, W, H, MAX_PLAYERS, MAX_WAVE, PICK_TIMEOUT, RECONNECT_GRACE,
   DIFFICULTIES, RANKS, getRankFromElo, RARITIES, MAP_THEMES,
   CLASSES, UPGRADES, COMBOS, SUPER_COMBOS,
   ENEMIES_INFO, BOSSES_INFO, INITIAL_PATCH_NOTES

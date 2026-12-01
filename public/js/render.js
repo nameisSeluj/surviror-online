@@ -1,8 +1,9 @@
 window.Render = (function () {
-  var W = 800, H = 560, TAU = Math.PI * 2;
+  var VIEW_W = 800, VIEW_H = 560, TAU = Math.PI * 2;
   var FONT = '"Trebuchet MS","Segoe UI",sans-serif';
   var SERIF = 'Georgia,"Times New Roman",serif';
   var lastThemeId = -1;
+  var cam = { x: 400, y: 280, init: false };
 
   var FX = { PA: [], DEC: [], RINGS: [], FLOATS: [], TR: [[], [], [], [], [], []], shake: 0, flashE: {} };
 
@@ -21,7 +22,7 @@ window.Render = (function () {
       FX.PA.push({ x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, l: 0.26 + Math.random() * 0.28, ml: 0.54, sz: 2 + Math.random() * 3.2, c: c });
     }
     if (stain) {
-      if (FX.DEC.length >= 100) FX.DEC.shift();
+      if (FX.DEC.length >= 120) FX.DEC.shift();
       FX.DEC.push({ x: x + (Math.random() - 0.5) * 8, y: y + (Math.random() - 0.5) * 8, r: 4 + Math.random() * 7, c: c, a: 0.24 });
     }
   }
@@ -29,6 +30,7 @@ window.Render = (function () {
     FX.PA = []; FX.DEC = []; FX.RINGS = []; FX.FLOATS = [];
     FX.TR = [[], [], [], [], [], []]; FX.shake = 0; FX.flashE = {};
     lastThemeId = -1;
+    cam.init = false;
   }
 
   function rr(ctx, x, y, w, h, r) {
@@ -190,36 +192,189 @@ window.Render = (function () {
     ctx.fillText(isDc ? (pName + " (DÉCO)") : pName, v.x, v.y - (drones > 0 ? 30 : 21));
   }
 
+  function drawOffscreenIndicators(ctx, S, App, camX, camY) {
+    // Indique les alliés à terre et les Boss hors-champ
+    S.p.forEach(function (p, pi) {
+      if (pi === S.me || !p[4] || !App.vis[pi]) return;
+      drawEdgeMarker(ctx, App.vis[pi].x - camX, App.vis[pi].y - camY, Sprites.CO[pi % 6], "RÉA");
+    });
+    S.E.forEach(function (e, idx) {
+      if (e[2] !== 4) return;
+      var eid = e[7] !== undefined ? e[7] : ("i_" + idx);
+      var ve = App.visE && App.visE[eid];
+      var ex = (ve ? ve.x : e[0]) - camX;
+      var ey = (ve ? ve.y : e[1]) - camY;
+      drawEdgeMarker(ctx, ex, ey, "#ff4d4d", "BOSS");
+    });
+  }
+
+  function drawEdgeMarker(ctx, sx, sy, col, label) {
+    if (sx >= 16 && sx <= VIEW_W - 16 && sy >= 16 && sy <= VIEW_H - 16) return;
+    var cx = VIEW_W / 2, cy = VIEW_H / 2;
+    var ang = Math.atan2(sy - cy, sx - cx);
+    var mx = Math.max(24, Math.min(VIEW_W - 24, cx + Math.cos(ang) * (VIEW_W / 2 - 28)));
+    var my = Math.max(58, Math.min(VIEW_H - 26, cy + Math.sin(ang) * (VIEW_H / 2 - 34)));
+
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.fillStyle = "#161310";
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 13, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.font = "bold 7.5px " + FONT;
+    ctx.textAlign = "center";
+    ctx.fillText(label, 0, 2.5);
+    ctx.restore();
+  }
+
+  function drawMinimap(ctx, S, App, mapW, mapH, obstacles, camX, camY) {
+    var mw = 128, mh = Math.round(mw * (mapH / mapW));
+    var mx = VIEW_W - mw - 10, my = VIEW_H - mh - 10;
+    var sx = mw / mapW, sy = mh / mapH;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(14, 11, 9, 0.78)";
+    ctx.strokeStyle = "#463b30";
+    ctx.lineWidth = 1.5;
+    rr(ctx, mx, my, mw, mh, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rosace centrale
+    ctx.strokeStyle = "rgba(229, 169, 60, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(mx + (mapW / 2) * sx, my + (mapH / 2) * sy, 12, 0, TAU);
+    ctx.stroke();
+
+    // Obstacles
+    ctx.fillStyle = "#5a4d3f";
+    obstacles.forEach(function (obs) {
+      if (obs.shape === "circle") {
+        ctx.beginPath();
+        ctx.arc(mx + obs.x * sx, my + obs.y * sy, Math.max(1.5, obs.r * sx), 0, TAU);
+        ctx.fill();
+      } else {
+        ctx.fillRect(mx + obs.x * sx, my + obs.y * sy, Math.max(2, obs.w * sx), Math.max(2, obs.h * sy));
+      }
+    });
+
+    // Ennemis & Boss
+    S.E.forEach(function (e) {
+      var isBoss = e[2] === 4;
+      ctx.fillStyle = isBoss ? "#ffd166" : "#d94e4e";
+      var er = isBoss ? 2.8 : 1.2;
+      ctx.fillRect(mx + e[0] * sx - er / 2, my + e[1] * sy - er / 2, er, er);
+    });
+
+    // Joueurs
+    S.p.forEach(function (p, pi) {
+      var v = App.vis[pi];
+      var px = v ? v.x : p[0];
+      var py = v ? v.y : p[1];
+      ctx.fillStyle = p[4] ? "#7a7064" : Sprites.CO[pi % 6];
+      ctx.beginPath();
+      ctx.arc(mx + px * sx, my + py * sy, pi === S.me ? 2.6 : 2, 0, TAU);
+      ctx.fill();
+    });
+
+    // Cadre de caméra visible
+    ctx.strokeStyle = "rgba(240, 230, 214, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(mx + camX * sx, my + camY * sy, VIEW_W * sx, VIEW_H * sy);
+    ctx.restore();
+  }
+
   function drawFrame(ctx, App, tt) {
     var dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (ctx.canvas.width !== W * dpr || ctx.canvas.height !== H * dpr) {
-      ctx.canvas.width = W * dpr;
-      ctx.canvas.height = H * dpr;
+    if (ctx.canvas.width !== VIEW_W * dpr || ctx.canvas.height !== VIEW_H * dpr) {
+      ctx.canvas.width = VIEW_W * dpr;
+      ctx.canvas.height = VIEW_H * dpr;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     var S = App.S;
+    var mapInfo = (App.ency && App.ency.map) || {};
+    var mapW = (S && S.mapW) || mapInfo.w || 1600;
+    var mapH = (S && S.mapH) || mapInfo.h || 1120;
+    var obstacles = mapInfo.obstacles || [];
+
     var themes = (App.ency && App.ency.themes) || [];
     var thIdx = S ? (S.th || 0) : 0;
     var curTheme = themes[thIdx] || null;
     if (S && S.st === "play" && lastThemeId !== -1 && lastThemeId !== thIdx && curTheme) {
-      UI.toast("Nouvelle zone : " + curTheme.name, curTheme.accent || "#ffd166");
+      UI.toast((curTheme.wing || curTheme.name) + " — " + (curTheme.lore || ""), curTheme.accent || "#ffd166");
     }
     if (S && S.st === "play") lastThemeId = thIdx;
 
-    var bgImg = Sprites.createArenaBg(W, H, curTheme);
-    ctx.save();
-    if (FX.shake > 0 && !(S && S.pz) && (!window.SoundFX || SoundFX.settings.shake)) {
-      ctx.translate((Math.random() - 0.5) * FX.shake, (Math.random() - 0.5) * FX.shake);
+    // Mise à jour fluide de la caméra sur le joueur local
+    var focusX = mapW / 2, focusY = mapH / 2;
+    if (S && S.p && S.p.length) {
+      var meIdx = S.me || 0;
+      var meV = App.vis[meIdx];
+      if (S.p[meIdx] && S.p[meIdx][4]) {
+        for (var a = 0; a < S.p.length; a++) {
+          if (!S.p[a][4] && App.vis[a]) { meV = App.vis[a]; break; }
+        }
+      }
+      if (meV) { focusX = meV.x; focusY = meV.y; }
+      else if (S.p[meIdx]) { focusX = S.p[meIdx][0]; focusY = S.p[meIdx][1]; }
     }
-    ctx.drawImage(bgImg, 0, 0);
+    var targetCamX = Math.max(0, Math.min(mapW - VIEW_W, focusX - VIEW_W / 2));
+    var targetCamY = Math.max(0, Math.min(mapH - VIEW_H, focusY - VIEW_H / 2));
+    if (!cam.init) {
+      cam.x = targetCamX;
+      cam.y = targetCamY;
+      cam.init = true;
+    } else {
+      cam.x += (targetCamX - cam.x) * 0.16;
+      cam.y += (targetCamY - cam.y) * 0.16;
+    }
+    App.cam = { x: cam.x, y: cam.y };
+
+    var bgImg = Sprites.createArenaBg(mapW, mapH, curTheme);
+    ctx.save();
+    var shX = 0, shY = 0;
+    if (FX.shake > 0 && !(S && S.pz) && (!window.SoundFX || SoundFX.settings.shake)) {
+      shX = (Math.random() - 0.5) * FX.shake;
+      shY = (Math.random() - 0.5) * FX.shake;
+    }
+    ctx.translate(-cam.x + shX, -cam.y + shY);
+
+    // Dessine uniquement la portion visible de l'arène du château
+    var sx = Math.max(0, Math.floor(cam.x));
+    var sy = Math.max(0, Math.floor(cam.y));
+    var sw = Math.min(mapW - sx, VIEW_W + 4);
+    var sh = Math.min(mapH - sy, VIEW_H + 4);
+    ctx.drawImage(bgImg, sx, sy, sw, sh, sx, sy, sw, sh);
+
+    // Faille rituelle pulsant au centre du château
+    var riftPulse = 0.14 + Math.sin(tt * 3.2) * 0.06 + (S && S.bn ? 0.12 : 0);
+    var rg = ctx.createRadialGradient(mapW / 2, mapH / 2, 12, mapW / 2, mapH / 2, 165);
+    rg.addColorStop(0, (curTheme && curTheme.rift) || "#ff7b29");
+    rg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = riftPulse;
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(mapW / 2, mapH / 2, 165, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Halos lumineux des 4 braseros
+    obstacles.forEach(function (obs) {
+      if (obs.kind !== "brazier") return;
+      var bg2 = ctx.createRadialGradient(obs.x, obs.y - 10, 6, obs.x, obs.y - 10, 115);
+      bg2.addColorStop(0, "rgba(255, 190, 90, 0.16)");
+      bg2.addColorStop(1, "rgba(255, 190, 90, 0)");
+      ctx.fillStyle = bg2;
+      ctx.beginPath(); ctx.arc(obs.x, obs.y - 10, 115, 0, TAU); ctx.fill();
+    });
 
     FX.DEC.forEach(function (d) { ctx.globalAlpha = d.a; ctx.fillStyle = d.c; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, TAU); ctx.fill(); });
     ctx.globalAlpha = 1;
-    FX.RINGS.forEach(function (rg) {
-      var a = Math.max(0, rg.l / rg.ml);
-      ctx.globalAlpha = a * 0.85; ctx.strokeStyle = rg.c; ctx.lineWidth = rg.lw * a;
-      ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.r, 0, TAU); ctx.stroke();
+    FX.RINGS.forEach(function (rg2) {
+      var a = Math.max(0, rg2.l / rg2.ml);
+      ctx.globalAlpha = a * 0.85; ctx.strokeStyle = rg2.c; ctx.lineWidth = rg2.lw * a;
+      ctx.beginPath(); ctx.arc(rg2.x, rg2.y, rg2.r, 0, TAU); ctx.stroke();
     });
     ctx.globalAlpha = 1;
 
@@ -228,20 +383,57 @@ window.Render = (function () {
       var gemImg = Sprites.getGemSprite();
       S.G.forEach(function (g) { ctx.drawImage(gemImg, g[0] - 8, g[1] - 9 + (S.pz ? 0 : Math.sin(tt * 4.5 + g[0]) * 2)); });
 
+      (S.lks || []).forEach(function (pair) {
+        var v0 = App.vis[pair[0]], v1 = App.vis[pair[1]];
+        if (!v0 || !v1) return;
+        ctx.strokeStyle = S.flk ? "#ffd166" : "#e5a93c"; ctx.lineWidth = S.flk ? 3 : 2;
+        if (!S.flk) ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(v0.x, v0.y); ctx.lineTo(v1.x, v1.y); ctx.stroke();
+        if (!S.flk) ctx.setLineDash([]);
+      });
+
+      // Tri Y-depth pour un rendu 2.5D réaliste entre piliers/remparts, ennemis et joueurs
+      var drawList = [];
+      obstacles.forEach(function (obs) {
+        var baseY = obs.shape === "circle" ? obs.y : (obs.y + obs.h);
+        drawList.push({ y: baseY, kind: "obs", data: obs });
+      });
       S.E.forEach(function (e, idx) {
         var eid = e[7] !== undefined ? e[7] : ("i_" + idx);
         var ve = App.visE && App.visE[eid];
         var ex = ve ? ve.x : e[0];
         var ey = ve ? ve.y : e[1];
-        var hit = ve ? (ve.flash > 0) : false;
+        drawList.push({ y: ey, kind: "enemy", data: e, x: ex, ey: ey, hit: ve ? (ve.flash > 0) : false });
+      });
+      S.p.forEach(function (p, pi) {
+        var v = App.vis[pi];
+        if (v) drawList.push({ y: v.y, kind: "player", data: p, pi: pi, v: v });
+      });
+      drawList.sort(function (a, b) { return a.y - b.y; });
 
-        var ang = 0, nd = 1e12;
-        for (var j = 0; j < S.p.length; j++) {
-          if (S.p[j][4] || !App.vis[j]) continue;
-          var dx = App.vis[j].x - ex, dy = App.vis[j].y - ey, d2 = dx * dx + dy * dy;
-          if (d2 < nd) { nd = d2; ang = Math.atan2(dy, dx); }
+      drawList.forEach(function (item) {
+        if (item.kind === "obs") {
+          Sprites.drawObstacle(ctx, item.data, curTheme, tt);
+        } else if (item.kind === "enemy") {
+          var ang = 0, nd = 1e12;
+          for (var j = 0; j < S.p.length; j++) {
+            if (S.p[j][4] || !App.vis[j]) continue;
+            var dx = App.vis[j].x - item.x, dy = App.vis[j].y - item.ey, d2 = dx * dx + dy * dy;
+            if (d2 < nd) { nd = d2; ang = Math.atan2(dy, dx); }
+          }
+          drawEnemy(ctx, item.data, item.x, item.ey, item.hit, ang, tt, S.pz);
+        } else {
+          var aim = 0, nd2 = 1e12;
+          S.E.forEach(function (e, eIdx) {
+            var eid = e[7] !== undefined ? e[7] : ("i_" + eIdx);
+            var ve = App.visE && App.visE[eid];
+            var ex = ve ? ve.x : e[0];
+            var ey = ve ? ve.y : e[1];
+            var d2 = (ex - item.v.x) * (ex - item.v.x) + (ey - item.v.y) * (ey - item.v.y);
+            if (d2 < nd2) { nd2 = d2; aim = Math.atan2(ey - item.v.y, ex - item.v.x); }
+          });
+          drawPlayer(ctx, S, App.visOa || S.oa, item.data, item.pi, item.v, aim, tt, App.pName(item.pi));
         }
-        drawEnemy(ctx, e, ex, ey, hit, ang, tt, S.pz);
       });
 
       S.B.forEach(function (b) {
@@ -259,37 +451,12 @@ window.Render = (function () {
         var xy = xb[1] + (xb[3] || 0) * snapDt;
         ctx.fillStyle = "rgba(255, 46, 85, 0.34)";
         ctx.beginPath(); ctx.arc(xx, xy, 10.5 * pulse, 0, TAU); ctx.fill();
-
         ctx.fillStyle = "#ff2e55";
         ctx.strokeStyle = "#fff3b0";
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(xx, xy, 5.6, 0, TAU); ctx.fill(); ctx.stroke();
-
         ctx.fillStyle = "#ffffff";
         ctx.beginPath(); ctx.arc(xx, xy, 2.3, 0, TAU); ctx.fill();
-      });
-
-      (S.lks || []).forEach(function (pair) {
-        var v0 = App.vis[pair[0]], v1 = App.vis[pair[1]];
-        if (!v0 || !v1) return;
-        ctx.strokeStyle = S.flk ? "#ffd166" : "#e5a93c"; ctx.lineWidth = S.flk ? 3 : 2;
-        if (!S.flk) ctx.setLineDash([6, 4]);
-        ctx.beginPath(); ctx.moveTo(v0.x, v0.y); ctx.lineTo(v1.x, v1.y); ctx.stroke();
-        if (!S.flk) ctx.setLineDash([]);
-      });
-
-      S.p.forEach(function (p, pi) {
-        var v = App.vis[pi]; if (!v) return;
-        var aim = 0, nd2 = 1e12;
-        S.E.forEach(function (e, eIdx) {
-          var eid = e[7] !== undefined ? e[7] : ("i_" + eIdx);
-          var ve = App.visE && App.visE[eid];
-          var ex = ve ? ve.x : e[0];
-          var ey = ve ? ve.y : e[1];
-          var d2 = (ex - v.x) * (ex - v.x) + (ey - v.y) * (ey - v.y);
-          if (d2 < nd2) { nd2 = d2; aim = Math.atan2(ey - v.y, ex - v.x); }
-        });
-        drawPlayer(ctx, S, App.visOa || S.oa, p, pi, v, aim, tt, App.pName(pi));
       });
 
       FX.PA.forEach(function (pt) { ctx.globalAlpha = Math.max(0, pt.l / pt.ml); ctx.fillStyle = pt.c; ctx.fillRect(pt.x - pt.sz / 2, pt.y - pt.sz / 2, pt.sz, pt.sz); });
@@ -303,30 +470,41 @@ window.Render = (function () {
     }
     ctx.restore();
 
+    // Vignette atmosphérique autour de l'écran
+    var vg = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.32, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.72);
+    vg.addColorStop(0, "rgba(0,0,0,0)");
+    vg.addColorStop(1, "rgba(8,6,5,0.48)");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
     if (S && S.st !== "lobby") {
-      ctx.fillStyle = "#120d0a"; ctx.fillRect(0, 0, W, 8);
-      ctx.fillStyle = "#3fa796"; ctx.fillRect(0, 0, W * Math.min(1, S.xp / S.nd), 7);
+      drawOffscreenIndicators(ctx, S, App, cam.x, cam.y);
+      drawMinimap(ctx, S, App, mapW, mapH, obstacles, cam.x, cam.y);
+
+      ctx.fillStyle = "#120d0a"; ctx.fillRect(0, 0, VIEW_W, 8);
+      ctx.fillStyle = "#3fa796"; ctx.fillRect(0, 0, VIEW_W * Math.min(1, S.xp / S.nd), 7);
 
       ctx.fillStyle = "#e5a93c"; ctx.font = "bold 20px " + SERIF; ctx.textAlign = "center";
-      ctx.fillText("VAGUE " + S.wv + " / " + (S.mw || 50), W / 2, 29);
+      ctx.fillText("VAGUE " + S.wv + " / " + (S.mw || 50), VIEW_W / 2, 29);
       ctx.fillStyle = "#cbbba6"; ctx.font = "bold 11px " + FONT;
-      ctx.fillText("Restants : " + S.rem + "  ·  Niveau escouade : " + S.l, W / 2, 44);
+      var wingLabel = curTheme ? ((curTheme.wing || curTheme.name) + "  ·  ") : "";
+      ctx.fillText(wingLabel + "Restants : " + S.rem + "  ·  Niveau escouade : " + S.l, VIEW_W / 2, 44);
 
       if (S.bn) {
-        var bw = 340, bx = (W - bw) / 2, by = 54;
+        var bw = 340, bx = (VIEW_W - bw) / 2, by = 54;
         rr(ctx, bx, by, bw, 16, 4); ctx.fillStyle = "#161310"; ctx.fill();
         if (S.bh > 0) { rr(ctx, bx + 2, by + 2, Math.max(4, (bw - 4) * S.bh / 100), 12, 2); ctx.fillStyle = "#d94e4e"; ctx.fill(); }
         rr(ctx, bx, by, bw, 16, 4); ctx.strokeStyle = "#e5a93c"; ctx.lineWidth = 2; ctx.stroke();
         ctx.fillStyle = "#f0e6d6"; ctx.font = "bold 9.5px " + FONT; ctx.textAlign = "center";
-        ctx.fillText(S.bn.toUpperCase() + " — " + S.bh + "%", W / 2, by + 12);
+        ctx.fillText(S.bn.toUpperCase() + " — " + S.bh + "%", VIEW_W / 2, by + 12);
       }
 
       if (S.pz && !S.mpz) {
-        ctx.fillStyle = "rgba(10,8,6,.76)"; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "rgba(10,8,6,.76)"; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
         ctx.fillStyle = "#e5a93c"; ctx.font = "bold 26px " + SERIF; ctx.textAlign = "center";
-        ctx.fillText("PAUSE — NIVEAU " + S.l, W / 2, H / 2 - 96);
+        ctx.fillText("PAUSE — NIVEAU " + S.l, VIEW_W / 2, VIEW_H / 2 - 96);
         ctx.fillStyle = "#f0e6d6"; ctx.font = "bold 13px " + FONT;
-        ctx.fillText((S.ch && S.ch.length) ? "Choisis une amélioration (sélection auto dans " + (S.pt || 15) + " s)" : "En attente de l’escouade…", W / 2, H / 2 - 68);
+        ctx.fillText((S.ch && S.ch.length) ? "Choisis une amélioration (sélection auto dans " + (S.pt || 15) + " s)" : "En attente de l’escouade…", VIEW_W / 2, VIEW_H / 2 - 68);
       }
     }
   }

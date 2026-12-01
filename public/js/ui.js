@@ -328,7 +328,7 @@ window.UI = (function () {
     ov.style.display = "flex";
     ov.innerHTML = '<div class="pn">' +
       "<h2>Survivor Squad</h2>" +
-      "<p>Survie coopérative jusqu’à 6 joueurs · 50 vagues · Boss &amp; Ranked</p>" +
+      "<p>Reconquête du Château Maudit · Coop jusqu’à 6 joueurs · 50 vagues · Boss &amp; Ranked</p>" + +
       (errMsg ? '<div class="auth-err">' + esc(errMsg) + "</div>" : "") +
       rejoinHtml +
       authHtml +
@@ -541,7 +541,8 @@ window.UI = (function () {
 
     var infoHtml = '<div class="hud-sec">' +
       '<div class="hud-title"><span>Salle ' + esc(d.code) + ' · <span style="color:' + curDiff.col + '">' + esc(curDiff.name) + '</span></span><span>' + esc(curRk.name) + "</span></div>" +
-      '<div class="map-pill" style="border-color:' + curTheme.accent + ';color:' + curTheme.accent + '"><span>' + esc(curTheme.name) + '</span><small style="color:var(--muted)">Boss : ' + esc(curTheme.boss || "") + "</small></div>" +
+      '<div class="map-pill" style="border-color:' + curTheme.accent + ';color:' + curTheme.accent + '"><span>' + esc(curTheme.wing || curTheme.name) + '</span><small style="color:var(--muted)">Boss : ' + esc(curTheme.boss || "") + "</small></div>" +
+        (curTheme.lore ? '<div style="font-size:.63rem;color:var(--muted);line-height:1.25">' + esc(curTheme.lore) + "</div>" : "") +
       '<div style="display:flex;justify-content:space-between;font-size:.72rem">' +
         '<span>Chrono : <b style="color:#ffd166">' + App.fmt(d.tm) + "</b></span>" +
         '<span>Kills : <b>' + d.k + '</b> · Relances : <b style="color:var(--gold)">' + (d.rr || 0) + "</b></span>" +
@@ -1083,7 +1084,8 @@ window.UI = (function () {
       ["combos", "Combos (" + ((e.combos || []).length + (e.super_combos || []).length) + ")"],
       ["enemies", "Bestiaire (" + ((e.enemies || []).length + (e.bosses || []).length) + ")"],
       ["waves", "Vagues (1–50)"],
-      ["themes", "Zones, Coop & Ranked"]
+      ["themes", "Zones, Coop & Ranked"],
+      ["lore", "Chroniques"]
     ];
     var tabsHtml = '<div class="tabs-bar">' + tabs.map(function (t) {
       return '<button type="button" data-tab="' + t[0] + '" class="' + (active === t[0] ? "act" : "") + '">' + t[1] + "</button>";
@@ -1155,7 +1157,15 @@ window.UI = (function () {
           "</tr>";
         }).join("") +
       "</tbody></table></div>";
-    } else {
+      } else if (active === "lore") {
+        body =
+          '<div class="e-card" style="margin-bottom:8px"><b>La Chute de la Forteresse</b><span>Dressé sur une ligne de faille, le château abritait une rosace rituelle gravée à même la pierre. En ouvrant un portail d’invocation, les Nécromanciens de la cour ont brisé le cercle de confinement : une marée d’aberrations a englouti les remparts en une seule nuit.</span></div>' +
+          '<div class="e-card" style="margin-bottom:8px"><b>Le Lien d’Escouade &amp; les Gemmes d’Éther</b><span>Les reconquérants scellent un lien d’âme qui renforce leurs armes lorsqu’ils tiennent la ligne côte à côte. Chaque monstre banni libère une gemme d’éther permettant d’éveiller des Combos et Super-Combos.</span></div>' +
+          '<div class="hud-title"><span>Les Cinq Ailes du Château</span></div>' +
+          '<div class="ency-grid">' + (e.themes || []).map(function (th, idx) {
+            return '<div class="e-card" style="border-color:' + th.accent + '"><b style="color:' + th.accent + '">' + esc(th.wing || th.name) + " (Vagues " + (idx * 10 + 1) + "–" + ((idx + 1) * 10) + ")</b><span>" + esc(th.lore || "") + "</span><em>Gardien : " + esc(th.boss || "") + "</em></div>";
+          }).join("") + "</div>";
+        } else {
       var diffsObj = e.difficulties || {};
       var diffCards = Object.keys(diffsObj).map(function (dk) {
         var df = diffsObj[dk];

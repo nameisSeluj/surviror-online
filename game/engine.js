@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const {
-  W, H, DT, MAX_WAVE, PICK_TIMEOUT, RECONNECT_GRACE,
-  DIFFICULTIES, RANKS, CLASSES, UPGRADES, BOSSES_INFO, MAP_THEMES
+  W, H, WALL_PAD, DT, MAX_WAVE, PICK_TIMEOUT, RECONNECT_GRACE,
+  DIFFICULTIES, RANKS, CLASSES, UPGRADES, BOSSES_INFO, MAP_THEMES, MAP_OBSTACLES
 } = require("./constants");
 const { offerUpgrades, applyUpgrade } = require("./upgrades");
 const {
@@ -14,6 +14,107 @@ const SPAWNS = [[-56, -34], [56, -34], [-56, 34], [56, 34], [0, -48], [0, 48]];
 const nextNeed = (lvl, nPl = 1) => Math.round((7 + lvl * 4.2 + Math.floor(lvl * lvl * 0.38)) * (1 + (Math.max(1, nPl) - 1) * 0.18));
 const cleanSkin = raw => Math.max(0, Math.min(CLASSES.length - 1, parseInt(raw, 10) || 0));
 const cleanRank = raw => Math.max(0, Math.min(RANKS.length - 1, parseInt(raw, 10) || 0));
+
+function resolveCircleObstacle(ent, rad, obs) {
+  if (obs.shape === "circle") {
+    const dx = ent.x - obs.x;
+    const dy = ent.y - obs.y;
+    const minDist = rad + obs.r;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < minDist * minDist) {
+      const d = Math.sqrt(d2) || 0.001;
+      const push = minDist - d;
+      ent.x += (dx / d) * push;
+      ent.y += (dy / d) * push;
+      return true;
+    }
+    return false;
+  }
+
+  const closestX = Math.max(obs.x, Math.min(ent.x, obs.x + obs.w));
+  const closestY = Math.max(obs.y, Math.min(ent.y, obs.y + obs.h));
+  const dx = ent.x - closestX;
+  const dy = ent.y - closestY;
+  const d2 = dx * dx + dy * dy;
+  if (d2 < rad * rad) {
+    if (d2 > 0.0001) {
+      const d = Math.sqrt(d2);
+      const push = rad - d;
+      ent.x += (dx / d) * push;
+      ent.y += (dy / d) * push;
+    } else {
+      const left = ent.x - obs.x;
+      const right = (obs.x + obs.w) - ent.x;
+      const top = ent.y - obs.y;
+      const bottom = (obs.y + obs.h) - ent.y;
+      const m = Math.min(left, right, top, bottom);
+      if (m === left) ent.x = obs.x - rad;
+      else if (m === right) ent.x = obs.x + obs.w + rad;
+      else if (m === top) ent.y = obs.y - rad;
+      else ent.y = obs.y + obs.h + rad;
+    }
+    return true;
+  }
+  return false;
+}
+
+function resolveEntityArena(ent, rad) {
+  for (let i = 0; i < MAP_OBSTACLES.length; i++) {
+    resolveCircleObstacle(ent, rad, MAP_OBSTACLES[i]);
+  }
+  ent.x = Math.max(WALL_PAD + rad, Math.min(W - WALL_PAD - rad, ent.x));
+  ent.y = Math.max(WALL_PAD + rad, Math.min(H - WALL_PAD - rad, ent.y));
+}
+
+function bounceOrStopProjectile(b, prevX, prevY) {
+  if (b.x < WALL_PAD || b.x > W - WALL_PAD || b.y < WALL_PAD || b.y > H - WALL_PAD) {
+    if (b.bn > 0) {
+      b.bn--;
+      if (b.x < WALL_PAD || b.x > W - WALL_PAD) b.vx = -b.vx;
+      if (b.y < WALL_PAD || b.y > H - WALL_PAD) b.vy = -b.vy;
+      b.x = Math.max(WALL_PAD + 1, Math.min(W - WALL_PAD - 1, b.x));
+      b.y = Math.max(WALL_PAD + 1, Math.min(H - WALL_PAD - 1, b.y));
+    } else {
+      b.l = 0;
+    }
+    return;
+  }
+
+  for (let i = 0; i < MAP_OBSTACLES.length; i++) {
+    const obs = MAP_OBSTACLES[i];
+    if (obs.shape === "circle") {
+      const dx = b.x - obs.x;
+      const dy = b.y - obs.y;
+      const rad = obs.r + 3;
+      if (dx * dx + dy * dy < rad * rad) {
+        if (b.bn > 0) {
+          b.bn--;
+          const d = Math.sqrt(dx * dx + dy * dy) || 1;
+          const nx = dx / d, ny = dy / d;
+          const dot = b.vx * nx + b.vy * ny;
+          b.vx -= 2 * dot * nx;
+          b.vy -= 2 * dot * ny;
+          b.x = obs.x + nx * (rad + 2);
+          b.y = obs.y + ny * (rad + 2);
+        } else {
+          b.l = 0;
+        }
+        return;
+      }
+    } else if (b.x >= obs.x - 3 && b.x <= obs.x + obs.w + 3 && b.y >= obs.y - 3 && b.y <= obs.y + obs.h + 3) {
+      if (b.bn > 0) {
+        b.bn--;
+        if (prevX < obs.x - 3 || prevX > obs.x + obs.w + 3) b.vx = -b.vx;
+        else b.vy = -b.vy;
+        b.x = prevX;
+        b.y = prevY;
+      } else {
+        b.l = 0;
+      }
+      return;
+    }
+  }
+}
 
 function isSkinTaken(r, sk, ignorePlayer) {
   return r.pl.some(p => p !== ignorePlayer && p.skin === sk);
@@ -181,8 +282,9 @@ function tickRoom(r, onVictory) {
     const l = Math.hypot(p.dx, p.dy);
     const k = l > 1 ? 1 / l : 1;
     const sp = 175 * p.S.speed * spdMult * (p.dsh > 0 ? 3.2 : 1);
-    p.x = Math.max(p.r, Math.min(W - p.r, p.x + p.dx * k * sp * DT));
-    p.y = Math.max(p.r, Math.min(H - p.r, p.y + p.dy * k * sp * DT));
+    p.x += p.dx * k * sp * DT;
+    p.y += p.dy * k * sp * DT;
+    resolveEntityArena(p, p.r);
     p.invT -= DT; p.dsh -= DT; p.dc -= DT;
     p.S.hp = Math.min(p.S.maxHp, p.S.hp + (p.S.regen + regenBonus) * DT);
     p.lsBank = Math.min(12, p.lsBank + 12 * DT);
@@ -274,6 +376,7 @@ function tickRoom(r, onVictory) {
     const prevY = b.y;
     b.x += b.vx * DT;
     b.y += b.vy * DT;
+    bounceOrStopProjectile(b, prevX, prevY);
     b.l -= DT;
     if (b.l <= 0) continue;
 
@@ -324,6 +427,9 @@ function tickRoom(r, onVictory) {
   r.B = r.B.filter(b => b.l > 0);
 
   updateEnemies(r, al, pRate, (t, rawDmg) => damagePlayer(r, t, rawDmg));
+  for (const e of r.E) {
+    if (e.hp > 0) resolveEntityArena(e, e.r || 11);
+  }
 
   r.E = r.E.filter(e => {
     if (e.hp > 0) return true;
@@ -420,6 +526,16 @@ function tickRoom(r, onVictory) {
   r.X = r.X.filter(b => {
     b.x += b.vx * DT; b.y += b.vy * DT; b.l -= DT;
     if (b.l <= 0) return false;
+    if (b.x < WALL_PAD || b.x > W - WALL_PAD || b.y < WALL_PAD || b.y > H - WALL_PAD) return false;
+    for (let i = 0; i < MAP_OBSTACLES.length; i++) {
+      const obs = MAP_OBSTACLES[i];
+      if (obs.shape === "circle") {
+        const dx = b.x - obs.x, dy = b.y - obs.y;
+        if (dx * dx + dy * dy < (obs.r + 3) * (obs.r + 3)) return false;
+      } else if (b.x >= obs.x - 3 && b.x <= obs.x + obs.w + 3 && b.y >= obs.y - 3 && b.y <= obs.y + obs.h + 3) {
+        return false;
+      }
+    }
     for (const p of live) if (p.invT <= 0) {
       const rad = p.r + 5;
       if (dist2(p.x, p.y, b.x, b.y) < rad * rad) { damagePlayer(r, p, b.d || 10); return false; }
@@ -478,6 +594,7 @@ function buildSnapshot(r, leaderboard) {
   const theme = r.wave > 0 ? Math.floor((r.wave - 1) / 10) % MAP_THEMES.length : 0;
 
   const shared = {
+    mapW: W, mapH: H,
     t: "s", st: r.st, code: r.code, diff: r.diff || "medium", n: r.pl.length, th: theme,
     names: r.pl.map(p => p.name), skins: r.pl.map(p => p.skin), ranks: r.pl.map(p => p.rank),
     tm: R(r.t * 10) / 10, k: r.kills, l: r.lvl, xp: R(r.xp * 10) / 10, nd: r.need,

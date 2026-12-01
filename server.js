@@ -15,7 +15,8 @@ const {
   DT, MAX_PLAYERS, MAX_WAVE, RECONNECT_GRACE,
   DIFFICULTIES, RANKS, getRankFromElo, RARITIES, MAP_THEMES,
   CLASSES, UPGRADES, COMBOS, SUPER_COMBOS,
-  ENEMIES_INFO, BOSSES_INFO, INITIAL_PATCH_NOTES
+  ENEMIES_INFO, BOSSES_INFO, INITIAL_PATCH_NOTES,
+  VIEW_W, VIEW_H, W, H, MAP_OBSTACLES,
 } = require("./game/constants");
 const {
   isSkinTaken, findFreeSkin, createPlayer, resetRoom, tickRoom, buildSnapshot
@@ -432,6 +433,7 @@ function buildEncyclopedia() {
     ranks: RANKS,
     rarities: RARITIES,
     themes: MAP_THEMES,
+    map: { w: W, h: H, viewW: VIEW_W, viewH: VIEW_H, obstacles: MAP_OBSTACLES },
     classes: CLASSES.map(c => ({ id: c.id, name: c.name, passive: c.passive, bonus: c.bonus })),
     upgrades: UPGRADES.map(u => ({ id: u.id, short: u.short, desc: u.desc(1) })),
     combos: COMBOS.map(c => ({
