@@ -17,6 +17,7 @@
     "files": [
       "electron-main.js",
       "server.js",
+      "preload.js",
       "game/**/*",
       "public/**/*",
       "package.json"
@@ -30,6 +31,7 @@
     }
   },
   "dependencies": {
+    "discord-rpc": "^4.0.1",
     "ws": "^8.23.1"
   },
   "devDependencies": {

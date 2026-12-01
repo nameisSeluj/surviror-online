@@ -19,6 +19,7 @@ function createWindow() {
   backgroundColor: "#161310",
   autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false
     }
@@ -45,3 +46,26 @@ app.whenReady().then(createWindow);
 app.on("window-all-closed", () => {
   app.quit();
 });
+
+const { app, BrowserWindow, ipcMain } = require("electron");
+const path = require("path");
+const DiscordRPC = require("discord-rpc");
+
+const CLIENT_ID = "1577444568721522829";
+const rpc = new DiscordRPC.Client({ transport: "ipc" });
+const startTimestamp = new Date();
+
+function setDiscordActivity(details = "Dans le menu principal", state = "Prêt à défendre le château") {
+  rpc.setActivity({
+    details,
+    state,
+    startTimestamp,
+    largeImageKey: "castle_logo",
+    largeImageText: "Castle Unbound",
+    instance: false
+  }).catch(() => {});
+}
+
+rpc.on("ready", () => setDiscordActivity());
+ipcMain.on("discord-presence", (_event, data) => setDiscordActivity(data.details, data.state));
+rpc.login({ clientId: CLIENT_ID }).catch(() => {});
