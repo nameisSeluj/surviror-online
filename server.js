@@ -24,7 +24,7 @@ const {
 const { offerUpgrades, rerollUpgrades, applyUpgrade } = require("./game/upgrades");
 
 const PORT = process.env.PORT || 3000;
-const PUBLIC_DIR = path.join(process.cwd(), "public");
+const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "db.json");
 
@@ -495,6 +495,11 @@ function readBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+
   const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const urlPath = urlObj.pathname;
 

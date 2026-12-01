@@ -3,6 +3,13 @@
   var ctx = cv.getContext("2d");
   var W = 800, H = 560;
 
+  var RAILWAY_HTTP = "https://surviror-online-production.up.railway.app";
+  var isDesktop = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  var API_BASE = isDesktop ? RAILWAY_HTTP : "";
+  var WS_URL = isDesktop
+    ? RAILWAY_HTTP.replace(/^http/, "ws")
+    : ((location.protocol === "https:" ? "wss://" : "ws://") + location.host);
+
   var App = window.App = {
     ws: null,
     S: null,
@@ -42,7 +49,7 @@
       try { localStorage.setItem("sq-nick", App.guestNick); } catch (e) {}
     },
     authenticate: function (mode, username, password, cb) {
-      fetch("/api/auth/" + mode, {
+      fetch(API_BASE + "/api/auth/" + mode, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: username, password: password, skin: App.selectedSkin })
@@ -62,7 +69,7 @@
     },
     refreshFriends: function (cb) {
       if (!App.token) return cb && cb();
-      fetch("/api/friends", { headers: { Authorization: "Bearer " + App.token } })
+      fetch(API_BASE + "/api/friends", { headers: { Authorization: "Bearer " + App.token } })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
           if (d && d.friends) App.friends = d.friends;
@@ -71,7 +78,7 @@
         .catch(function () { if (cb) cb(); });
     },
     addFriend: function (username, cb) {
-      fetch("/api/friends/add", {
+      fetch(API_BASE + "/api/friends/add", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + App.token },
         body: JSON.stringify({ username: username })
@@ -85,7 +92,7 @@
         .catch(function () { cb("Erreur réseau"); });
     },
     removeFriend: function (friendId, cb) {
-      fetch("/api/friends/remove", {
+      fetch(API_BASE + "/api/friends/remove", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + App.token },
         body: JSON.stringify({ friendId: friendId })
@@ -107,7 +114,7 @@
       App.chatLog = [];
       App.vis = [];
       App.visE = {};
-      var ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host);
+      var ws = new WebSocket(WS_URL);
       App.ws = ws;
       ws.onopen = onOpenFn;
       ws.onmessage = function (ev) {
@@ -505,9 +512,9 @@
     requestAnimationFrame(loop);
   }
 
-  var meUrl = "/api/auth/me?code=" + encodeURIComponent(savedRjCode) + "&rj=" + encodeURIComponent(savedRjKey);
+  var meUrl = API_BASE + "/api/auth/me?code=" + encodeURIComponent(savedRjCode) + "&rj=" + encodeURIComponent(savedRjKey);
   Promise.all([
-    fetch("/api/data").then(function (r) { return r.json(); }),
+    fetch(API_BASE + "/api/data").then(function (r) { return r.json(); }),
     fetch(meUrl, App.token ? { headers: { Authorization: "Bearer " + App.token } } : {}).then(function (r) { return r.ok ? r.json() : null; })
   ]).then(function (res) {
     if (res[0]) {
