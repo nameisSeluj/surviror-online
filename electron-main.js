@@ -1,5 +1,6 @@
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
+const DiscordRPC = require("discord-rpc");
 
 // Définit le port local avant de charger server.js
 const LOCAL_PORT = 41739;
@@ -46,10 +47,6 @@ app.whenReady().then(createWindow);
 app.on("window-all-closed", () => {
   app.quit();
 });
-
-const { app, BrowserWindow, ipcMain } = require("electron");
-const path = require("path");
-const DiscordRPC = require("discord-rpc");
 
 const CLIENT_ID = "1577444568721522829";
 const rpc = new DiscordRPC.Client({ transport: "ipc" });
