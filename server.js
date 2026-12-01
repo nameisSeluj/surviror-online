@@ -636,7 +636,8 @@ function broadcastChat(room, payload) {
 function computeRankedEloDelta(curElo, isWin, wave, runTime) {
   if (curElo <= 0) {
     if (isWin) {
-      return 960 + Math.max(0, Math.round((1300 - runTime) * 0.45));
+      // Garantit au moins 1 020 Elo (rang Argent + entrée au classement) même en 40 min
+      return 1020 + Math.max(0, Math.round((2280 - runTime) * 0.25));
     }
     if (wave >= 12) {
       return Math.round(wave * 18);
@@ -644,7 +645,8 @@ function computeRankedEloDelta(curElo, isWin, wave, runTime) {
     return 0;
   }
   if (isWin) {
-    return Math.max(15, Math.round(65 + (1200 - runTime) * 0.14 - (curElo - 1000) * 0.03));
+    // Référence à 35 min (2 100 s) et gain minimum garanti de +35 Elo
+    return Math.max(35, Math.round(55 + (2100 - runTime) * 0.10 - (curElo - 1000) * 0.02));
   }
   return Math.min(-6, Math.round((wave - 36) * 1.6 - (curElo - 800) * 0.025));
 }
