@@ -15,7 +15,7 @@ function createWindow() {
   width: 1280,
   height: 720,
   title: "Castle Unbound",
-  icon: path.join(__dirname, "public", "icon.jpg"),
+  icon: path.join(__dirname, "public", "icon.png"),
   backgroundColor: "#161310",
   autoHideMenuBar: true,
     webPreferences: {
