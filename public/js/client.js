@@ -310,6 +310,12 @@
 
     if (App.S && d.st === "play" && d.wv > App.S.wv) {
       UI.toast(d.wv === 50 ? "VAGUE FINALE 50 !" : ("Vague " + d.wv), d.wv % 5 === 0 ? "#d94e4e" : "#e5a93c");
+      if (window.desktopAPI) {
+        window.desktopAPI.updatePresence(
+          "En combat — Vague " + d.wv + " / 50",
+          "Escouade de " + d.p.length + " joueur" + (d.p.length > 1 ? "s" : "")
+        );
+      }
     }
 
     App.S = d;
