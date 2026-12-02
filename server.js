@@ -31,7 +31,8 @@ const DB_FILE = path.join(DATA_DIR, "db.json");
 // --- Cache mémoire synchronisé avec PostgreSQL (Railway) ou JSON local ---
 const db = {
   users: [],
-  friendships: [], // { userId, friendId }
+  friendships: [],     // { userId, friendId }
+  friendRequests: [],  // { fromId, toId, createdAt }
   leaderboard: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }
 };
 const sessions = new Map();
@@ -72,6 +73,7 @@ function loadLocalDb() {
       const raw = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
       db.users = (raw.users || []).map(ensureUserShape);
       db.friendships = Array.isArray(raw.friendships) ? raw.friendships : [];
+      db.friendRequests = Array.isArray(raw.friendRequests) ? raw.friendRequests : [];
       db.leaderboard = Object.assign({ 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }, raw.leaderboard || {});
     }
   } catch (e) {
@@ -131,6 +133,15 @@ async function initDatabase() {
     `);
 
     await pgPool.query(`
+      CREATE TABLE IF NOT EXISTS friend_requests (
+        from_id INT REFERENCES users(id) ON DELETE CASCADE,
+        to_id INT REFERENCES users(id) ON DELETE CASCADE,
+        created_at BIGINT DEFAULT 0,
+        PRIMARY KEY (from_id, to_id)
+      );
+    `);
+
+    await pgPool.query(`
       CREATE TABLE IF NOT EXISTS leaderboard (
         id SERIAL PRIMARY KEY,
         squad_size INT NOT NULL,
@@ -161,6 +172,12 @@ async function initDatabase() {
 
     const fRes = await pgPool.query("SELECT user_id, friend_id FROM friendships");
     db.friendships = fRes.rows.map(r => ({ userId: r.user_id, friendId: r.friend_id }));
+    const frRes = await pgPool.query("SELECT from_id, to_id, created_at FROM friend_requests");
+    db.friendRequests = frRes.rows.map(r => ({
+      fromId: r.from_id,
+      toId: r.to_id,
+      createdAt: Number(r.created_at) || Date.now()
+    }));
 
     const lRes = await pgPool.query("SELECT squad_size, run_time, players, date_str FROM leaderboard ORDER BY run_time ASC");
     db.leaderboard = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
@@ -272,6 +289,73 @@ async function removeFriendshipRecord(idA, idB) {
     );
   } catch (e) {
     console.error("Erreur removeFriendship PG :", e.message);
+  }
+}
+
+async function sendFriendRequestRecord(fromId, toId) {
+  if (db.friendRequests.some(r => r.fromId === fromId && r.toId === toId)) return;
+  const reqObj = { fromId, toId, createdAt: Date.now() };
+  db.friendRequests.push(reqObj);
+  if (!pgPool) {
+    saveLocalDb();
+    return;
+  }
+  try {
+    await pgPool.query(
+      "INSERT INTO friend_requests (from_id, to_id, created_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+      [fromId, toId, reqObj.createdAt]
+    );
+  } catch (e) {
+    console.error("Erreur sendFriendRequest PG :", e.message);
+  }
+}
+
+async function deleteFriendRequestRecord(fromId, toId) {
+  db.friendRequests = db.friendRequests.filter(
+    r => !(r.fromId === fromId && r.toId === toId)
+  );
+  if (!pgPool) {
+    saveLocalDb();
+    return;
+  }
+  try {
+    await pgPool.query(
+      "DELETE FROM friend_requests WHERE from_id = $1 AND to_id = $2",
+      [fromId, toId]
+    );
+  } catch (e) {
+    console.error("Erreur deleteFriendRequest PG :", e.message);
+  }
+}
+
+function buildFriendRequests(userId) {
+  const incoming = db.friendRequests
+    .filter(r => r.toId === userId)
+    .map(r => db.users.find(u => u.id === r.fromId))
+    .filter(Boolean)
+    .map(u => publicUser(u));
+
+  const outgoing = db.friendRequests
+    .filter(r => r.fromId === userId)
+    .map(r => db.users.find(u => u.id === r.toId))
+    .filter(Boolean)
+    .map(u => publicUser(u));
+
+  return { incoming, outgoing };
+}
+
+function pushSocialSyncToUser(userId) {
+  const payload = JSON.stringify({
+    t: "social_sync",
+    friends: buildFriendsList(userId),
+    friendRequests: buildFriendRequests(userId)
+  });
+  for (const room of rooms.values()) {
+    for (const p of room.pl) {
+      if (p.userId === userId && p.ws && p.ws.readyState === 1 && !p.disconnected) {
+        p.ws.send(payload);
+      }
+    }
   }
 }
 
@@ -532,6 +616,7 @@ const server = http.createServer(async (req, res) => {
       token,
       user: publicUser(user),
       friends: buildFriendsList(user.id),
+      friendRequests: buildFriendRequests(user.id),
       activeGame: findActiveSessionForUser(user.id, null, null)
     });
   }
@@ -554,6 +639,7 @@ const server = http.createServer(async (req, res) => {
       token,
       user: publicUser(user),
       friends: buildFriendsList(user.id),
+      friendRequests: buildFriendRequests(user.id),
       activeGame: findActiveSessionForUser(user.id, null, null)
     });
   }
@@ -569,6 +655,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, {
       user: publicUser(user),
       friends: buildFriendsList(user.id),
+      friendRequests: buildFriendRequests(user.id),
       activeGame
     });
   }
@@ -576,7 +663,10 @@ const server = http.createServer(async (req, res) => {
   if (urlPath === "/api/friends" && req.method === "GET") {
     const user = getUserFromReq(req);
     if (!user) return sendJson(res, 401, { error: "Connexion requise." });
-    return sendJson(res, 200, { friends: buildFriendsList(user.id) });
+    return sendJson(res, 200, {
+      friends: buildFriendsList(user.id),
+      friendRequests: buildFriendRequests(user.id)
+    });
   }
 
   if (urlPath === "/api/friends/add" && req.method === "POST") {
@@ -585,10 +675,71 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody(req);
     const targetName = String(body.username || "").trim();
     const target = db.users.find(u => u.username.toLowerCase() === targetName.toLowerCase());
+
     if (!target) return sendJson(res, 404, { error: "Joueur introuvable." });
     if (target.id === user.id) return sendJson(res, 400, { error: "Tu ne peux pas t'ajouter toi-même." });
-    await addFriendshipRecord(user.id, target.id);
-    return sendJson(res, 200, { friends: buildFriendsList(user.id) });
+
+    const alreadyFriend = db.friendships.some(f => f.userId === user.id && f.friendId === target.id);
+    if (alreadyFriend) return sendJson(res, 400, { error: "Ce joueur est déjà dans ta liste d'amis." });
+
+    // Si la cible t'avait déjà envoyé une demande, on valide directement l'amitié
+    const reverseReq = db.friendRequests.some(r => r.fromId === target.id && r.toId === user.id);
+    if (reverseReq) {
+      await deleteFriendRequestRecord(target.id, user.id);
+      await addFriendshipRecord(user.id, target.id);
+      pushSocialSyncToUser(target.id);
+      return sendJson(res, 200, {
+        friends: buildFriendsList(user.id),
+        friendRequests: buildFriendRequests(user.id),
+        info: `${target.username} t'avait déjà invité : vous êtes maintenant amis !`
+      });
+    }
+
+    const alreadySent = db.friendRequests.some(r => r.fromId === user.id && r.toId === target.id);
+    if (alreadySent) return sendJson(res, 400, { error: "Demande d'ami déjà envoyée à ce joueur." });
+
+    await sendFriendRequestRecord(user.id, target.id);
+    pushSocialSyncToUser(target.id);
+    return sendJson(res, 200, {
+      friends: buildFriendsList(user.id),
+      friendRequests: buildFriendRequests(user.id),
+      info: `Demande d'ami envoyée à ${target.username}.`
+    });
+  }
+
+  // Route POST /api/friends/accept
+  if (urlPath === "/api/friends/accept" && req.method === "POST") {
+    const user = getUserFromReq(req);
+    if (!user) return sendJson(res, 401, { error: "Connexion requise." });
+    const body = await readBody(req);
+    const fromId = parseInt(body.fromId, 10);
+    const exists = db.friendRequests.some(r => r.fromId === fromId && r.toId === user.id);
+    if (!exists) return sendJson(res, 404, { error: "Demande introuvable ou expirée." });
+
+    await deleteFriendRequestRecord(fromId, user.id);
+    await addFriendshipRecord(user.id, fromId);
+    pushSocialSyncToUser(fromId);
+    return sendJson(res, 200, {
+      friends: buildFriendsList(user.id),
+      friendRequests: buildFriendRequests(user.id)
+    });
+  }
+
+  // Route POST /api/friends/decline (sert aussi pour annuler une demande envoyée)
+  if (urlPath === "/api/friends/decline" && req.method === "POST") {
+    const user = getUserFromReq(req);
+    if (!user) return sendJson(res, 401, { error: "Connexion requise." });
+    const body = await readBody(req);
+    const otherId = parseInt(body.userId, 10);
+    if (otherId) {
+      await deleteFriendRequestRecord(otherId, user.id);
+      await deleteFriendRequestRecord(user.id, otherId);
+      pushSocialSyncToUser(otherId);
+    }
+    return sendJson(res, 200, {
+      friends: buildFriendsList(user.id),
+      friendRequests: buildFriendRequests(user.id)
+    });
   }
 
   if (urlPath === "/api/friends/remove" && req.method === "POST") {
@@ -596,8 +747,14 @@ const server = http.createServer(async (req, res) => {
     if (!user) return sendJson(res, 401, { error: "Connexion requise." });
     const body = await readBody(req);
     const friendId = parseInt(body.friendId, 10);
-    if (friendId) await removeFriendshipRecord(user.id, friendId);
-    return sendJson(res, 200, { friends: buildFriendsList(user.id) });
+    if (friendId) {
+      await removeFriendshipRecord(user.id, friendId);
+      pushSocialSyncToUser(friendId);
+    }
+    return sendJson(res, 200, {
+      friends: buildFriendsList(user.id),
+      friendRequests: buildFriendRequests(user.id)
+    });
   }
 
   // Fichiers statiques dans public/

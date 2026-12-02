@@ -23,6 +23,7 @@
     token: "",
     user: null,
     friends: [],
+    friendRequests: { incoming: [], outgoing: [] },
     activeGame: null,
     chatLog: [],
     guestNick: "",
@@ -48,7 +49,7 @@
       try { localStorage.setItem("sq-skin", String(sk)); } catch (e) {}
     },
     setGuestNick: function (nick) {
-      App.guestNick = String(nick || "").trim().slice(0, 14);
+      App.guestNick = String(nick || "").trim().slice(0, 24);
       try { localStorage.setItem("sq-nick", App.guestNick); } catch (e) {}
     },
     authenticate: function (mode, username, password, cb) {
@@ -63,6 +64,7 @@
           App.token = data.token;
           App.user = data.user;
           App.friends = data.friends || [];
+          App.friendRequests = data.friendRequests || { incoming: [], outgoing: [] };
           App.activeGame = data.activeGame || null;
           App.selectedSkin = data.user.skin || 0;
           try { localStorage.setItem("sq-token", App.token); } catch (e) {}
@@ -75,7 +77,10 @@
       fetch(API_BASE + "/api/friends", { headers: { Authorization: "Bearer " + App.token } })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
-          if (d && d.friends) App.friends = d.friends;
+          if (d) {
+            if (d.friends) App.friends = d.friends;
+            if (d.friendRequests) App.friendRequests = d.friendRequests;
+          }
           if (cb) cb();
         })
         .catch(function () { if (cb) cb(); });
@@ -88,11 +93,40 @@
       })
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          if (d.error) return cb(d.error);
+          if (d.error) return cb(d.error, null);
           App.friends = d.friends || [];
-          cb(null);
+          if (d.friendRequests) App.friendRequests = d.friendRequests;
+          cb(null, d.info || null);
         })
-        .catch(function () { cb("Erreur réseau"); });
+        .catch(function () { cb("Erreur réseau", null); });
+    },
+    acceptFriend: function (fromId, cb) {
+      fetch(API_BASE + "/api/friends/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + App.token },
+        body: JSON.stringify({ fromId: fromId })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.friends) App.friends = d.friends;
+          if (d.friendRequests) App.friendRequests = d.friendRequests;
+          if (cb) cb(d.error || null);
+        })
+        .catch(function () { if (cb) cb("Erreur réseau"); });
+    },
+    declineFriend: function (otherId, cb) {
+      fetch(API_BASE + "/api/friends/decline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + App.token },
+        body: JSON.stringify({ userId: otherId })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.friends) App.friends = d.friends;
+          if (d.friendRequests) App.friendRequests = d.friendRequests;
+          if (cb) cb(d.error || null);
+        })
+        .catch(function () { if (cb) cb("Erreur réseau"); });
     },
     removeFriend: function (friendId, cb) {
       fetch(API_BASE + "/api/friends/remove", {
@@ -103,14 +137,20 @@
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (d.friends) App.friends = d.friends;
+          if (d.friendRequests) App.friendRequests = d.friendRequests;
           if (cb) cb();
         })
         .catch(function () { if (cb) cb(); });
     },
     logout: function () {
-      App.token = ""; App.user = null; App.friends = []; App.activeGame = null;
+      App.token = "";
+      App.user = null;
+      App.friends = [];
+      App.friendRequests = { incoming: [], outgoing: [] };
+      App.activeGame = null;
       try { localStorage.removeItem("sq-token"); } catch (e) {}
-      UI.clearKeys(); UI.showHome(App);
+      UI.clearKeys();
+      UI.showHome(App);
     },
     openWs: function (onOpenFn) {
       if (App.ws) { try { App.ws.close(); } catch (e) {} }
@@ -136,6 +176,15 @@
           if (App.chatLog.length > 40) App.chatLog.shift();
           if (!d.sys && App.S && d.i !== App.S.me && window.SoundFX) SoundFX.chat();
           UI.renderChat(App);
+          return;
+        }
+        if (d.t === "social_sync") {
+          var prevIncoming = (App.friendRequests && App.friendRequests.incoming) ? App.friendRequests.incoming.length : 0;
+          App.friends = d.friends || [];
+          App.friendRequests = d.friendRequests || { incoming: [], outgoing: [] };
+          if (App.friendRequests.incoming.length > prevIncoming && window.UI) {
+            UI.toast("Nouvelle demande d'ami reçue !", "#59b878");
+          }
           return;
         }
         onSnapshot(d);
@@ -550,6 +599,7 @@
       if (res[1].user) {
         App.user = res[1].user;
         App.friends = res[1].friends || [];
+        App.friendRequests = res[1].friendRequests || { incoming: [], outgoing: [] };
         App.selectedSkin = res[1].user.skin || 0;
       }
       if (res[1].activeGame) {
