@@ -294,22 +294,34 @@
       }
     });
 
-    var nextVisE = {};
-    var nextEHp = {};
+    var snapStamp = 0;
+    snapStamp++;
     d.E.forEach(function (e, idx) {
       var eid = e[7] !== undefined ? e[7] : ("i_" + idx);
       var prev = App.visE[eid];
       var hitFlash = (lastEHp[eid] !== undefined && e[3] < lastEHp[eid]) ? 0.08 : (prev ? prev.flash : 0);
-      nextEHp[eid] = e[3];
+      lastEHp[eid] = e[3];
 
-      if (!prev || Math.hypot(e[0] - prev.x, e[1] - prev.y) > 120) {
-        nextVisE[eid] = { x: e[0], y: e[1], sx: e[0], sy: e[1], tx: e[0], ty: e[1], flash: hitFlash };
+      if (!prev) {
+        App.visE[eid] = { x: e[0], y: e[1], sx: e[0], sy: e[1], tx: e[0], ty: e[1], flash: hitFlash, seen: snapStamp };
       } else {
-        nextVisE[eid] = { x: prev.x, y: prev.y, sx: prev.x, sy: prev.y, tx: e[0], ty: e[1], flash: hitFlash };
+        if (Math.hypot(e[0] - prev.x, e[1] - prev.y) > 120) {
+          prev.x = prev.sx = prev.tx = e[0];
+          prev.y = prev.sy = prev.ty = e[1];
+        } else {
+          prev.sx = prev.x; prev.sy = prev.y;
+          prev.tx = e[0]; prev.ty = e[1];
+        }
+        prev.flash = hitFlash;
+        prev.seen = snapStamp;
       }
     });
-    App.visE = nextVisE;
-    lastEHp = nextEHp;
+    for (var oldId in App.visE) {
+      if (App.visE[oldId].seen !== snapStamp) {
+        delete App.visE[oldId];
+        delete lastEHp[oldId];
+      }
+    }
 
     if (App.S && d.st === "play" && d.wv > App.S.wv) {
       UI.toast(d.wv === 50 ? "VAGUE FINALE 50 !" : ("Vague " + d.wv), d.wv % 5 === 0 ? "#d94e4e" : "#e5a93c");

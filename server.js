@@ -724,7 +724,13 @@ async function recordMatchResult(r, isWin) {
   }
 }
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({
+  server,
+  perMessageDeflate: {
+    zlibDeflateOptions: { level: 1 },
+    threshold: 512
+  }
+});
 
 wss.on("connection", ws => {
   if (ws._socket && ws._socket.setNoDelay) ws._socket.setNoDelay(true);
@@ -927,7 +933,6 @@ wss.on("connection", ws => {
 });
 
 setInterval(() => {
-  const lbs = getAllLeaderboards();
   for (const room of rooms.values()) {
     if (room.st === "play") {
       try {
@@ -935,8 +940,9 @@ setInterval(() => {
         if (room.st === "over") recordMatchResult(room, false).catch(console.error);
 
         room.netTick = ((room.netTick || 0) + 1) % 2;
-        if (room.netTick === 0 || room.st !== "play" || room.pl.some(p => p.ch !== null)) {
-          buildSnapshot(room, lbs);
+        const isEnd = room.st === "win" || room.st === "over";
+        if (room.netTick === 0 || isEnd || room.pl.some(p => p.ch !== null)) {
+          buildSnapshot(room, isEnd ? getAllLeaderboards() : null);
         }
       } catch (err) {
         console.error(`Erreur salle ${room.code} :`, err);
