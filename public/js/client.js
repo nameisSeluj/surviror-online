@@ -3,7 +3,10 @@
   var ctx = cv.getContext("2d");
   var W = 800, H = 560;
 
-  var RAILWAY_HTTP = "https://surviror-online-production.up.railway.app";
+  var USE_TEST_SERVER = true;
+  var RAILWAY_HTTP = USE_TEST_SERVER
+    ? "https://surviror-online-test.up.railway.app"
+    : "https://surviror-online-production.up.railway.app";
   var isDesktop = location.hostname === "127.0.0.1" || location.hostname === "localhost";
   var API_BASE = isDesktop ? RAILWAY_HTTP : "";
   var WS_URL = isDesktop
