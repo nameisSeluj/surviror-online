@@ -34,6 +34,7 @@
     patchNotes: [],
     ency: {},
     tabHeld: false,
+    API_BASE: API_BASE,
 
     fmt: function (s) {
       s = Math.floor(s || 0);
@@ -166,9 +167,26 @@
       App.chatLog = [];
       App.vis = [];
       App.visE = {};
-      var ws = new WebSocket(WS_URL);
+      UI.toast("Connexion au serveur…", "#e5a93c");
+      var ws;
+      try {
+        ws = new WebSocket(WS_URL);
+      } catch (e) {
+        UI.showHome(App, "Erreur WebSocket : " + e.message);
+        return;
+      }
       App.ws = ws;
-      ws.onopen = onOpenFn;
+      var opened = false;
+      ws.onopen = function () {
+        opened = true;
+        onOpenFn();
+      };
+      ws.onerror = function () {
+        if (App.ws === ws && !opened) {
+          App.ws = null;
+          UI.showHome(App, "Impossible de joindre le serveur (" + WS_URL + ").");
+        }
+      };
       ws.onmessage = function (ev) {
         var d = JSON.parse(ev.data);
         if (d.t === "err") {

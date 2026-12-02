@@ -7,33 +7,55 @@ window.OfflineSolo = (function () {
   var timer = null;
   var snapCallback = null;
 
-  function loadScriptAsModule(url, cache) {
-    return fetch(url)
-      .then(function (r) {
-        if (!r.ok) throw new Error("Impossible de charger " + url);
+  function fetchFirstOk(urls) {
+    var idx = 0;
+    function next() {
+      if (idx >= urls.length) return Promise.reject(new Error("Fichier moteur introuvable"));
+      var url = urls[idx++];
+      return fetch(url).then(function (r) {
+        if (!r.ok) return next();
         return r.text();
-      })
-      .then(function (code) {
-        var mod = { exports: {} };
-        var req = function (id) {
-          if (id.indexOf("constants") !== -1) return cache.constants;
-          if (id.indexOf("upgrades") !== -1) return cache.upgrades;
-          throw new Error("Module inconnu: " + id);
-        };
-        var fn = new Function("module", "exports", "require", code);
-        fn(mod, mod.exports, req);
-        return mod.exports;
+      }).catch(function () {
+        return next();
       });
+    }
+    return next();
+  }
+
+  function loadScriptAsModule(relPath, cache) {
+    var apiBase = (window.App && window.App.API_BASE) || "";
+    var candidates = [
+      "./game/" + relPath,
+      "../game/" + relPath,
+      "/game/" + relPath
+    ];
+    if (apiBase) candidates.push(apiBase + "/game/" + relPath);
+
+    return fetchFirstOk(candidates).then(function (code) {
+      var mod = { exports: {} };
+      var req = function (id) {
+        if (id.indexOf("constants") !== -1) return cache.constants;
+        if (id.indexOf("upgrades") !== -1) return cache.upgrades;
+        throw new Error("Module inconnu: " + id);
+      };
+      var fn = new Function("module", "exports", "require", code);
+      fn(mod, mod.exports, req);
+      return mod.exports;
+    });
   }
 
   function ensureLoaded() {
     if (loaded) return Promise.resolve();
     if (loadingPromise) return loadingPromise;
     var cache = {};
-    loadingPromise = loadScriptAsModule("/game/constants.js", cache)
-      .then(function (c) { cache.constants = c; C = c; return loadScriptAsModule("/game/upgrades.js", cache); })
-      .then(function (u) { cache.upgrades = u; U = u; return loadScriptAsModule("/game/engine.js", cache); })
-      .then(function (e) { E = e; loaded = true; });
+    loadingPromise = loadScriptAsModule("constants.js", cache)
+      .then(function (c) { cache.constants = c; C = c; return loadScriptAsModule("upgrades.js", cache); })
+      .then(function (u) { cache.upgrades = u; U = u; return loadScriptAsModule("engine.js", cache); })
+      .then(function (e) { E = e; loaded = true; })
+      .catch(function (err) {
+        loadingPromise = null;
+        throw err;
+      });
     return loadingPromise;
   }
 
