@@ -147,8 +147,10 @@ async function initDatabase() {
         squad_size INT NOT NULL,
         run_time REAL NOT NULL,
         players JSONB NOT NULL,
-        date_str TEXT NOT NULL
+        date_str TEXT NOT NULL,
+        diff TEXT DEFAULT 'medium'
       );
+      ALTER TABLE leaderboard ADD COLUMN IF NOT EXISTS diff TEXT DEFAULT 'medium';
     `);
 
     const uRes = await pgPool.query("SELECT * FROM users ORDER BY id ASC");
@@ -180,12 +182,12 @@ async function initDatabase() {
       createdAt: Number(r.created_at) || Date.now()
     }));
 
-    const lRes = await pgPool.query("SELECT squad_size, run_time, players, date_str FROM leaderboard ORDER BY run_time ASC");
+    const lRes = await pgPool.query("SELECT squad_size, run_time, players, date_str, diff FROM leaderboard ORDER BY run_time ASC");
     db.leaderboard = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
     for (const row of lRes.rows) {
       const b = Math.max(1, Math.min(6, Number(row.squad_size) || 1));
       if (db.leaderboard[b].length < 10) {
-        db.leaderboard[b].push({ t: Number(row.run_time), pl: row.players, d: row.date_str });
+        db.leaderboard[b].push({ t: Number(row.run_time), pl: row.players, d: row.date_str, diff: row.diff || "medium" });
       }
     }
 
@@ -371,8 +373,8 @@ async function insertLeaderboardRecord(bucket, entry) {
   }
   try {
     await pgPool.query(
-      "INSERT INTO leaderboard (squad_size, run_time, players, date_str) VALUES ($1, $2, $3::jsonb, $4)",
-      [bucket, entry.t, JSON.stringify(entry.pl), entry.d]
+      "INSERT INTO leaderboard (squad_size, run_time, players, date_str, diff) VALUES ($1, $2, $3::jsonb, $4, $5)",
+      [bucket, entry.t, JSON.stringify(entry.pl), entry.d, entry.diff || "medium"]
     );
   } catch (e) {
     console.error("Erreur insertLeaderboard PG :", e.message);
@@ -501,12 +503,13 @@ function buildEncyclopedia() {
     const active = ENEMIES_INFO.filter(m => w >= m.waveMin).map(m => m.name);
     let boss = "";
     let baseCount = Math.round(5 + w * 1.85);
-    if (w >= 45 && w <= 50) {
-      const cnt = w === 50 ? 5 : Math.min(4, 2 + Math.floor((w - 45) / 2));
-      boss = w === 50 ? "Les 5 Boss simultanés" : `${cnt} Boss aléatoires`;
+    if (w === MAX_WAVE) {
+      const finalBoss = BOSSES_INFO.find(b => b.id === 9) || BOSSES_INFO[BOSSES_INFO.length - 1];
+      boss = finalBoss ? finalBoss.name : "Malakor, l'Archinécromancien";
       baseCount = Math.round(10 + w * 0.6);
     } else if (w % 5 === 0) {
-      boss = BOSSES_INFO[Math.floor((w / 5 - 1) % 5)].name;
+      const regularBosses = BOSSES_INFO.filter(b => b.id < 9);
+      boss = regularBosses[Math.floor((w / 5 - 1) % regularBosses.length)].name;
       baseCount = Math.round(6 + w * 0.8);
     }
     const hpMult = ((1 + (w - 1) * 0.038) * Math.pow(1.34, Math.floor((w - 1) / 5))).toFixed(2);

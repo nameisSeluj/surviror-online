@@ -332,7 +332,7 @@ window.UI = (function () {
 
     ov.style.display = "flex";
     ov.innerHTML = '<div class="pn">' +
-      '<img src="/logo.png" alt="Castle Unbound" class="home-logo">' +
+      '<img src="./logo.png" alt="Castle Unbound" class="home-logo">' +
       "<p>Reconquête du Château Maudit · Coop jusqu’à 6 joueurs · 50 vagues · Boss &amp; Ranked</p>" +
       (errMsg ? '<div class="auth-err">' + esc(errMsg) + "</div>" : "") +
       rejoinHtml +

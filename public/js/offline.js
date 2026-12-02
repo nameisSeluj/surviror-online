@@ -36,6 +36,7 @@ window.OfflineSolo = (function () {
       var req = function (id) {
         if (id.indexOf("constants") !== -1) return cache.constants;
         if (id.indexOf("upgrades") !== -1) return cache.upgrades;
+        if (id.indexOf("enemies") !== -1 || id.indexOf("entities") !== -1) return cache.enemies;
         throw new Error("Module inconnu: " + id);
       };
       var fn = new Function("module", "exports", "require", code);
@@ -80,8 +81,30 @@ window.OfflineSolo = (function () {
           req: s.req.map(function (idx) { return (C.COMBOS[idx] || {}).name || ("Combo #" + idx); })
         };
       }),
+      map: { w: C.W, h: C.H, viewW: C.VIEW_W, viewH: C.VIEW_H, obstacles: C.MAP_OBSTACLES },
       enemies: C.ENEMIES_INFO,
-      bosses: C.BOSSES_INFO
+      bosses: C.BOSSES_INFO,
+      waves: (function () {
+        var list = [];
+        var maxW = C.MAX_WAVE || 50;
+        var regularBosses = (C.BOSSES_INFO || []).filter(function (b) { return b.id < 9; });
+        var finalBoss = (C.BOSSES_INFO || []).find(function (b) { return b.id === 9; });
+        for (var w = 1; w <= maxW; w++) {
+          var active = (C.ENEMIES_INFO || []).filter(function (m) { return w >= m.waveMin; }).map(function (m) { return m.name; });
+          var boss = "";
+          var baseCount = Math.round(5 + w * 1.85);
+          if (w === maxW) {
+            boss = finalBoss ? finalBoss.name : "Malakor, l'Archinécromancien";
+            baseCount = Math.round(10 + w * 0.6);
+          } else if (w % 5 === 0 && regularBosses.length) {
+            boss = regularBosses[Math.floor((w / 5 - 1) % regularBosses.length)].name;
+            baseCount = Math.round(6 + w * 0.8);
+          }
+          var hpMult = ((1 + (w - 1) * 0.038) * Math.pow(1.34, Math.floor((w - 1) / 5))).toFixed(2);
+          list.push({ wave: w, boss: boss, baseCount: baseCount, hpMult: hpMult, enemies: active });
+        }
+        return list;
+      })()
     };
   }
 

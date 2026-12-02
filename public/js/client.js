@@ -7,7 +7,7 @@
   var RAILWAY_HTTP = USE_TEST_SERVER
     ? "https://surviror-online-test.up.railway.app"
     : "https://surviror-online-production.up.railway.app";
-  var isDesktop = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  var isDesktop = location.protocol === "file:" || location.hostname === "127.0.0.1" || location.hostname === "localhost";
   var API_BASE = isDesktop ? RAILWAY_HTTP : "";
   var WS_URL = isDesktop
     ? RAILWAY_HTTP.replace(/^http/, "ws")
@@ -167,6 +167,8 @@
       App.chatLog = [];
       App.vis = [];
       App.visE = {};
+      lastHp = [];
+      lastEHp = {};
       UI.toast("Connexion au serveur…", "#e5a93c");
       var ws;
       try {
@@ -245,6 +247,8 @@
       App.chatLog = [{ sys: true, text: "Mode Solo Hors Ligne actif (aucune connexion serveur)." }];
       App.vis = [];
       App.visE = {};
+      lastHp = [];
+      lastEHp = {};
       var nick = (App.user && App.user.username) || App.guestNick || "Survivant";
       OfflineSolo.start({ diff: diff || "medium", name: nick, skin: App.selectedSkin }, function (d) {
         if (d.t === "chat") {
@@ -265,7 +269,7 @@
         App.isOffline = false;
       }
       if (App.ws) { var old = App.ws; App.ws = null; try { old.close(); } catch (e) {} }
-      App.S = null; App.vis = []; App.visE = {}; App.tabHeld = false; App.activeGame = null;
+      App.S = null; App.vis = []; App.visE = {}; lastHp = []; lastEHp = {}; App.tabHeld = false; App.activeGame = null;
       try {
         localStorage.removeItem("sq-rj-code");
         localStorage.removeItem("sq-rj-key");
@@ -286,6 +290,7 @@
   } catch (e) {}
 
   var lastHp = [], lastEHp = {};
+  var snapStamp = 0;
   var snapTime = performance.now();
   var snapInterval = 0.05;
 
@@ -401,7 +406,6 @@
       }
     });
 
-    var snapStamp = 0;
     snapStamp++;
     d.E.forEach(function (e, idx) {
       var eid = e[7] !== undefined ? e[7] : ("i_" + idx);
