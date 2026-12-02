@@ -7,6 +7,16 @@ const { offerUpgrades, applyUpgrade } = require("./upgrades");
 const {
   dist2, distToSegment2, spawnBoss, spawnEnemy, explodeKamikaze, hitEnemy, triggerNova, updateEnemies
 } = require("./entities");
+const { SpatialHash } = require("./spatialHash");
+
+// Grille statique pour les obstacles (murs, piliers) — calculée une seule fois
+const obstacleHash = new SpatialHash(160);
+for (const obs of MAP_OBSTACLES) {
+  const cx = obs.x + (obs.w || 0) * 0.5;
+  const cy = obs.y + (obs.h || 0) * 0.5;
+  const r = Math.max(obs.w || 0, obs.h || 0, obs.r || 0) * 0.6 + 32;
+  obstacleHash.insert(obs, cx, cy, r);
+}
 
 const TAU = Math.PI * 2;
 const SPAWNS = [[-56, -34], [56, -34], [-56, 34], [56, 34], [0, -48], [0, 48]];
@@ -59,8 +69,9 @@ function resolveCircleObstacle(ent, rad, obs) {
 }
 
 function resolveEntityArena(ent, rad) {
-  for (let i = 0; i < MAP_OBSTACLES.length; i++) {
-    resolveCircleObstacle(ent, rad, MAP_OBSTACLES[i]);
+  const nearbyObs = obstacleHash.query(ent.x, ent.y, rad + 48);
+  for (let i = 0; i < nearbyObs.length; i++) {
+    resolveCircleObstacle(ent, rad, nearbyObs[i]);
   }
   ent.x = Math.max(WALL_PAD + rad, Math.min(W - WALL_PAD - rad, ent.x));
   ent.y = Math.max(WALL_PAD + rad, Math.min(H - WALL_PAD - rad, ent.y));
@@ -80,8 +91,9 @@ function bounceOrStopProjectile(b, prevX, prevY) {
     return;
   }
 
-  for (let i = 0; i < MAP_OBSTACLES.length; i++) {
-    const obs = MAP_OBSTACLES[i];
+  const nearbyObs = obstacleHash.query(b.x, b.y, 32);
+  for (let i = 0; i < nearbyObs.length; i++) {
+    const obs = nearbyObs[i];
     if (obs.shape === "circle") {
       const dx = b.x - obs.x;
       const dy = b.y - obs.y;
@@ -182,6 +194,9 @@ function resetRoom(r) {
     wave: 0, toSpawn: 0, spawnCd: 0, waveDelay: 0.8,
     paused: false, pausedBy: -1, recorded: false
   });
+  if (!r.enemyHash) r.enemyHash = new SpatialHash(120);
+  r.enemyHash.clear();
+
   r.pl = r.pl.filter(p => !p.disconnected);
   r.pl.forEach((p, i) => {
     Object.assign(p, createPlayer(p.ws, i, {
@@ -254,6 +269,15 @@ function tickRoom(r, onVictory) {
   const pRate = 1 + (pl.length - 1) * 0.12;
   const diff = DIFFICULTIES[r.diff] || DIFFICULTIES.medium;
 
+  // Indexation spatiale de tous les ennemis actifs pour ce tick
+  if (!r.enemyHash) r.enemyHash = new SpatialHash(120);
+  const enemyHash = r.enemyHash;
+  enemyHash.clear();
+  for (let i = 0; i < r.E.length; i++) {
+    const e = r.E[i];
+    if (e.hp > 0) enemyHash.insert(e, e.x, e.y, e.r || 14);
+  }
+
   r.links = [];
   for (const p of pl) p.linked = 0;
   const linkDist2 = 205 * 205;
@@ -290,14 +314,16 @@ function tickRoom(r, onVictory) {
     p.lsBank = Math.min(12, p.lsBank + 12 * DT);
     p.cd -= DT;
 
-    // Aura de givre : ralentit et déclenche Critiques, Vol de vie et Onde de choc
+    // Aura de givre (requête spatiale locale)
     if (p.S.frostR > 0) {
       const fr = p.S.frostR;
       const fr2 = fr * fr;
       const baseFrostDmg = Math.max(1.2, (p.S.frostDmg * 0.14) * p.S.dmg);
       let hitCountInZone = 0;
+      const frostCandidates = enemyHash.query(p.x, p.y, fr + 36);
 
-      for (const e of r.E) {
+      for (let i = 0; i < frostCandidates.length; i++) {
+        const e = frostCandidates[i];
         if (e.hp > 0 && dist2(p.x, p.y, e.x, e.y) <= fr2) {
           e.slow = 0.25;
           e.slowVal = Math.max(e.slowVal, p.S.frostSlow);
@@ -325,7 +351,11 @@ function tickRoom(r, onVictory) {
         const effRate = Math.max(0.1, (p.S.rate || 1) * rateMult);
         p.droneCd = (0.95 / p.S.drone) / effRate;
         let target = null, bestD2 = 1e9;
-        for (const e of r.E) {
+        const nearDrone = enemyHash.query(p.x, p.y, 480);
+        const searchList = nearDrone.length > 0 ? nearDrone : r.E;
+        for (let i = 0; i < searchList.length; i++) {
+          const e = searchList[i];
+          if (e.hp <= 0) continue;
           const d2 = dist2(e.x, e.y, p.x, p.y);
           if (d2 < bestD2) { bestD2 = d2; target = e; }
         }
@@ -344,33 +374,40 @@ function tickRoom(r, onVictory) {
     // Tir principal
     if (p.cd <= 0 && r.E.length) {
       let n = null, nd = 1e9;
-      for (const e of r.E) {
+      const nearMain = enemyHash.query(p.x, p.y, 480);
+      const searchList = nearMain.length > 0 ? nearMain : r.E;
+      for (let i = 0; i < searchList.length; i++) {
+        const e = searchList[i];
+        if (e.hp <= 0) continue;
         const d = dist2(e.x, e.y, p.x, p.y);
         if (d < nd) { nd = d; n = e; }
       }
-      const an = Math.atan2(n.y - p.y, n.x - p.x);
-      const dm = getEffectiveDmgMult(p);
-      const hasHeavy = (p.combos[0] || 0) > 0 || Object.keys(p.superCombos).length > 0 || full;
-      const bSpd = 460 * p.S.projSpd;
-      p.sc = (p.sc + 1) % 256;
-      const isNova = (p.S.nova > 0 && (p.sc % p.S.novaEvery === 0)) ? 1 : 0;
-      const spread = p.S.multi <= 1 ? 0 : Math.min(0.09, 0.48 / (p.S.multi - 1));
+      if (n) {
+        const an = Math.atan2(n.y - p.y, n.x - p.x);
+        const dm = getEffectiveDmgMult(p);
+        const hasHeavy = (p.combos[0] || 0) > 0 || Object.keys(p.superCombos).length > 0 || full;
+        const bSpd = 460 * p.S.projSpd;
+        p.sc = (p.sc + 1) % 256;
+        const isNova = (p.S.nova > 0 && (p.sc % p.S.novaEvery === 0)) ? 1 : 0;
+        const spread = p.S.multi <= 1 ? 0 : Math.min(0.09, 0.48 / (p.S.multi - 1));
 
-      for (let i = 0; i < p.S.multi; i++) {
-        const a = an + (i - (p.S.multi - 1) / 2) * spread;
-        r.B.push({
-          x: p.x, y: p.y, vx: Math.cos(a) * bSpd, vy: Math.sin(a) * bSpd,
-          l: 1.15 * Math.max(1, p.S.projSpd * 0.9), p: p.S.pierce, bn: p.S.bounce,
-          h: new Set(), o: p.i, d: dm, hv: hasHeavy ? 1 : 0,
-          cr: p.S.crit, cm: p.S.critMult, nv: (i === 0 ? isNova : 0)
-        });
+        for (let i = 0; i < p.S.multi; i++) {
+          const a = an + (i - (p.S.multi - 1) / 2) * spread;
+          r.B.push({
+            x: p.x, y: p.y, vx: Math.cos(a) * bSpd, vy: Math.sin(a) * bSpd,
+            l: 1.15 * Math.max(1, p.S.projSpd * 0.9), p: p.S.pierce, bn: p.S.bounce,
+            h: new Set(), o: p.i, d: dm, hv: hasHeavy ? 1 : 0,
+            cr: p.S.crit, cm: p.S.critMult, nv: (i === 0 ? isNova : 0)
+          });
+        }
+        p.cd = 0.52 / (p.S.rate * rateMult);
       }
-      p.cd = 0.52 / (p.S.rate * rateMult);
     }
   }
 
-  // Projectiles joueurs (rejet rapide par boîte englobante + Set)
-  const bounceMax2 = 245 * 245;
+  // Projectiles joueurs (requête spatiale sur le segment parcouru)
+  const bounceMax = 245;
+  const bounceMax2 = bounceMax * bounceMax;
   for (const b of r.B) {
     const prevX = b.x;
     const prevY = b.y;
@@ -380,15 +417,16 @@ function tickRoom(r, onVictory) {
     b.l -= DT;
     if (b.l <= 0) continue;
 
-    const minX = Math.min(prevX, b.x) - 42;
-    const maxX = Math.max(prevX, b.x) + 42;
-    const minY = Math.min(prevY, b.y) - 42;
-    const maxY = Math.max(prevY, b.y) + 42;
+    const midX = (prevX + b.x) * 0.5;
+    const midY = (prevY + b.y) * 0.5;
+    const segHalf = Math.hypot(b.x - prevX, b.y - prevY) * 0.5 + 42;
+    const candidates = enemyHash.query(midX, midY, segHalf);
 
-    for (const e of r.E) {
+    let bouncedTarget = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const e = candidates[i];
       if (b.l <= 0) break;
       if (e.hp <= 0) continue;
-      if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY) continue;
       const rad = e.r + 5;
       if (distToSegment2(prevX, prevY, b.x, b.y, e.x, e.y) > rad * rad) continue;
 
@@ -403,25 +441,34 @@ function tickRoom(r, onVictory) {
       }
 
       if (b.bn > 0) {
-        let nextT = null, bestD2 = bounceMax2;
-        for (const cand of r.E) {
-          if (cand.hp <= 0 || b.h.has(cand.id)) continue;
-          const d2 = dist2(e.x, e.y, cand.x, cand.y);
-          if (d2 < bestD2) { bestD2 = d2; nextT = cand; }
-        }
-        if (nextT) {
-          b.bn--;
-          b.x = e.x;
-          b.y = e.y;
-          const ang = Math.atan2(nextT.y - e.y, nextT.x - e.x);
-          const spd = Math.hypot(b.vx, b.vy) || 460;
-          b.vx = Math.cos(ang) * spd;
-          b.vy = Math.sin(ang) * spd;
-          b.l = Math.max(b.l, 0.55);
-          break;
-        }
+        bouncedTarget = e;
+        break;
       }
       if (--b.p < 0) b.l = 0;
+    }
+
+    // Rebond vers le prochain ennemi proche (hors de la boucle candidates pour préserver _queryResult)
+    if (bouncedTarget) {
+      let nextT = null, bestD2 = bounceMax2;
+      const bounceCands = enemyHash.query(bouncedTarget.x, bouncedTarget.y, bounceMax);
+      for (let j = 0; j < bounceCands.length; j++) {
+        const cand = bounceCands[j];
+        if (cand.hp <= 0 || b.h.has(cand.id)) continue;
+        const d2 = dist2(bouncedTarget.x, bouncedTarget.y, cand.x, cand.y);
+        if (d2 < bestD2) { bestD2 = d2; nextT = cand; }
+      }
+      if (nextT) {
+        b.bn--;
+        b.x = bouncedTarget.x;
+        b.y = bouncedTarget.y;
+        const ang = Math.atan2(nextT.y - bouncedTarget.y, nextT.x - bouncedTarget.x);
+        const spd = Math.hypot(b.vx, b.vy) || 460;
+        b.vx = Math.cos(ang) * spd;
+        b.vy = Math.sin(ang) * spd;
+        b.l = Math.max(b.l, 0.55);
+      } else if (--b.p < 0) {
+        b.l = 0;
+      }
     }
   }
   r.B = r.B.filter(b => b.l > 0);
@@ -502,6 +549,7 @@ function tickRoom(r, onVictory) {
     }
   }
 
+  // Lames orbitales (requête spatiale autour de chaque lame)
   const live = pl.filter(p => !p.down);
   for (const p of live) if (p.S.orb > 0) {
     const orbRad = Math.min(115, p.S.orbRad || 58);
@@ -511,24 +559,30 @@ function tickRoom(r, onVictory) {
       const a = r.t * 2.5 * p.S.orbSpd + k * TAU / p.S.orb;
       const bx = p.x + Math.cos(a) * orbRad;
       const by = p.y + Math.sin(a) * orbRad;
-      for (const e of r.E) if (!(e.bc > 0) && e.hp > 0) {
-        const rad = e.r + hitPad;
-        if (dist2(e.x, e.y, bx, by) < rad * rad) {
-          const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
-          hitEnemy(r, e, isCrit ? bladeDmg * p.S.critMult : bladeDmg, p.i, isCrit);
-          e.bc = 0.28;
+      const nearBlade = enemyHash.query(bx, by, hitPad + 36);
+      for (let i = 0; i < nearBlade.length; i++) {
+        const e = nearBlade[i];
+        if (!(e.bc > 0) && e.hp > 0) {
+          const rad = e.r + hitPad;
+          if (dist2(e.x, e.y, bx, by) < rad * rad) {
+            const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
+            hitEnemy(r, e, isCrit ? bladeDmg * p.S.critMult : bladeDmg, p.i, isCrit);
+            e.bc = 0.28;
+          }
         }
       }
     }
   }
   for (const e of r.E) e.bc -= DT;
 
+  // Projectiles ennemis (requête spatiale sur les obstacles)
   r.X = r.X.filter(b => {
     b.x += b.vx * DT; b.y += b.vy * DT; b.l -= DT;
     if (b.l <= 0) return false;
     if (b.x < WALL_PAD || b.x > W - WALL_PAD || b.y < WALL_PAD || b.y > H - WALL_PAD) return false;
-    for (let i = 0; i < MAP_OBSTACLES.length; i++) {
-      const obs = MAP_OBSTACLES[i];
+    const nearObs = obstacleHash.query(b.x, b.y, 32);
+    for (let i = 0; i < nearObs.length; i++) {
+      const obs = nearObs[i];
       if (obs.shape === "circle") {
         const dx = b.x - obs.x, dy = b.y - obs.y;
         if (dx * dx + dy * dy < (obs.r + 3) * (obs.r + 3)) return false;
