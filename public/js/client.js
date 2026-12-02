@@ -21,6 +21,7 @@
     visE: {},
     visOa: 0,
     snapElapsed: 0,
+    cam: { x: 0, y: 0 },
     token: "",
     user: null,
     friends: [],
@@ -559,13 +560,29 @@
     UI.updateTabModal(App);
   });
 
-  function canvasPos(e) {
+  // Position curseur sur le viewport virtuel 800x560 (convertie en coordonnées monde avec App.cam)
+  function canvasScreenPos(e) {
     var r = cv.getBoundingClientRect();
-    return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+    return {
+      x: (e.clientX - r.left) * W / r.width,
+      y: (e.clientY - r.top) * H / r.height
+    };
   }
-  cv.addEventListener("pointerdown", function (e) { if (e.pointerType !== "touch") ptr = canvasPos(e); });
-  window.addEventListener("pointermove", function (e) { if (ptr && e.pointerType !== "touch") ptr = canvasPos(e); });
-  window.addEventListener("pointerup", function () { ptr = null; });
+  cv.addEventListener("pointerdown", function (e) {
+    if (e.pointerType !== "touch" && e.button === 0) {
+      ptr = canvasScreenPos(e);
+    }
+  });
+  window.addEventListener("pointermove", function (e) {
+    if (ptr && e.pointerType !== "touch") {
+      ptr = canvasScreenPos(e);
+    }
+  });
+  window.addEventListener("pointerup", function (e) {
+    if (e.pointerType !== "touch") ptr = null;
+  });
+  window.addEventListener("pointercancel", function () { ptr = null; });
+  window.addEventListener("blur", function () { ptr = null; keys = {}; });
 
   setInterval(function () {
     if (!App.S) return;
@@ -579,11 +596,19 @@
     if (joyVec.x !== 0 || joyVec.y !== 0) {
       dx = joyVec.x;
       dy = joyVec.y;
-    } else {
+    } else if (dx === 0 && dy === 0) {
       var v = App.vis[App.S.me];
       if (ptr && v) {
-        var ex = ptr.x - v.x, ey = ptr.y - v.y, l = Math.hypot(ex, ey);
-        if (l > 10) { dx = ex / l; dy = ey / l; }
+        var cam = App.cam || { x: 0, y: 0 };
+        var worldX = ptr.x + cam.x;
+        var worldY = ptr.y + cam.y;
+        var ex = worldX - v.x;
+        var ey = worldY - v.y;
+        var l = Math.hypot(ex, ey);
+        if (l > 10) {
+          dx = ex / l;
+          dy = ey / l;
+        }
       }
     }
 
