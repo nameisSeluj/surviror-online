@@ -761,7 +761,7 @@ const server = http.createServer(async (req, res) => {
 
   // Exposition lecture seule des modules du moteur pour le mode Solo Hors Ligne
   if (urlPath.startsWith("/game/") && req.method === "GET") {
-    const allowed = ["/game/constants.js", "/game/upgrades.js", "/game/engine.js"];
+    const allowed = ["/game/constants.js", "/game/upgrades.js", "/game/entities.js", "/game/engine.js"];
     if (!allowed.includes(urlPath)) {
       res.writeHead(403);
       return res.end("Forbidden");
