@@ -452,6 +452,12 @@
   var keys = {}, ptr = null, lastIn = "", idle = 0;
   var pickMap = { Digit1: 0, Numpad1: 0, "1": 0, "&": 0, Digit2: 1, Numpad2: 1, "2": 1, "é": 1, Digit3: 2, Numpad3: 2, "3": 2, '"': 2 };
 
+  function getKeyConfig() {
+    return (window.SoundFX && SoundFX.settings && SoundFX.settings.keys) || {
+      up: "z", down: "s", left: "q", right: "d", dash: " ", pause: "p", reroll: "r", tab: "Tab"
+    };
+  }
+
   function matchBind(e, bindVal) {
     if (!bindVal) return false;
     if (bindVal === " ") return e.key === " " || e.code === "Space";
@@ -465,7 +471,7 @@
     }
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
 
-    var cfg = SoundFX.settings.keys;
+    var cfg = getKeyConfig();
     if (e.key === "Enter" && App.S && App.S.st === "play") {
       var chatIn = document.getElementById("gameChatIn");
       if (chatIn) { e.preventDefault(); chatIn.focus(); return; }
@@ -489,7 +495,7 @@
   });
 
   document.addEventListener("keyup", function (e) {
-    var cfg = SoundFX.settings.keys;
+    var cfg = getKeyConfig();
     if (matchBind(e, cfg.tab) || e.key === "Tab") {
       e.preventDefault();
       App.tabHeld = false;
@@ -560,7 +566,6 @@
     UI.updateTabModal(App);
   });
 
-  // Position curseur sur le viewport virtuel 800x560 (convertie en coordonnées monde avec App.cam)
   function canvasScreenPos(e) {
     var r = cv.getBoundingClientRect();
     return {
@@ -586,7 +591,7 @@
 
   setInterval(function () {
     if (!App.S) return;
-    var cfg = SoundFX.settings.keys;
+    var cfg = getKeyConfig();
     var dx = 0, dy = 0;
     if (keys.ArrowLeft || keys[cfg.left]) dx--;
     if (keys.ArrowRight || keys[cfg.right]) dx++;

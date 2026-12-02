@@ -183,7 +183,6 @@ const CLASSES = [
   }
 ];
 
-// Bonus 0, 1, 4, 13 inchangés ; tous les autres bonus sont nettement renforcés
 const UPGRADES = [
   {
     id: 0, short: "Dégâts",
@@ -737,9 +736,20 @@ const BOSSES_INFO = [
 
 const INITIAL_PATCH_NOTES = [
   {
+    version: "v1.9 - Boss Légendaires, Flow Field & Solo Hors Ligne",
+    date_label: "02 Dec. 2026",
+    is_latest: true,
+    items: [
+      "5 nouveaux boss : Archonte du Néant, Colosse d'Airain, Matriarche Spectrale, Inquisiteur Solaire et Malakor, l'Archinécromancien en boss final de la vague 50.",
+      "Nouvelle IA de déplacement (Flow Field + contournement anti-blocage) : les ennemis contournent proprement les piliers et remparts effondrés.",
+      "Mode Solo Hors Ligne complet jouable sans connexion serveur, plus demandes d'amis avec notifications en direct et pseudos étendus à 24 caractères.",
+      "Améliorations de combat & ergonomie : effet visuel de dégâts subis, buff de l'aimant d'XP, HUD du salon modernisé, anti-cheat et optimisation serveur via grille spatiale."
+    ]
+  },
+  {
     version: "v1.8 - La Chute du Château & Grande Arène",
     date_label: "01 Dec. 2026",
-    is_latest: true,
+    is_latest: false,
     items: [
       "Lore : intégration de l’histoire du château tombé aux mains des monstres invoqués (accueil, HUD en partie et nouvel onglet « Chroniques » dans l’encyclopédie).",
       "Carte étendue (1600 × 1120) : arène quatre fois plus grande avec caméra fluide centrée sur le joueur, mini-carte tactique en bas à droite et indicateurs hors-champ pour les boss et alliés à terre.",

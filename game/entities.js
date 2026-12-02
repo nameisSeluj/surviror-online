@@ -270,11 +270,9 @@ function steerDirection(r, e, targetX, targetY) {
     const tangAng = baseAng + (Math.PI * 0.5) * (e.bypassSide || 1);
     const tx = Math.cos(tangAng);
     const ty = Math.sin(tangAng);
-    // Si le chemin latéral est libre, on avance franchement sur le côté
     if (!isPointBlocked(e.x + tx * (rad + 14), e.y + ty * (rad + 14), rad)) {
       return [tx, ty];
     }
-    // Sinon on inverse le sens de contournement
     e.bypassSide = -(e.bypassSide || 1);
     const revAng = baseAng + (Math.PI * 0.5) * e.bypassSide;
     return [Math.cos(revAng), Math.sin(revAng)];
@@ -285,7 +283,7 @@ function steerDirection(r, e, targetX, targetY) {
     return [Math.cos(baseAng), Math.sin(baseAng)];
   }
 
-  // 3. Flow Field (cherche la cellule courante ou la cellule libre la plus proche)
+  // 3. Flow Field
   const ff = r._flow;
   if (ff) {
     const gx = Math.max(0, Math.min(FLOW_COLS - 1, Math.floor(e.x / FLOW_CELL)));
@@ -294,7 +292,6 @@ function steerDirection(r, e, targetX, targetY) {
     if (ff.vx[idx] !== 0 || ff.vy[idx] !== 0) {
       return [ff.vx[idx], ff.vy[idx]];
     }
-    // Si le centre du mob est dans une case de bordure, cherche le vecteur d'une case voisine libre
     let bestD = 1e8;
     let bvx = 0, bvy = 0;
     for (let oy = -1; oy <= 1; oy++) {
@@ -1052,7 +1049,7 @@ function updateEnemies(r, al, pRate, damagePlayer) {
 
     // Détection de blocage : si le mob voulait avancer mais n'a presque pas bougé, active le contournement latéral
     const wantMove = !(e.k === 3 && td < 220) && !(e.k === 8 && td < 250) && !(e.k === 9 && td < 260) &&
-                     !(e.k === 4 && (e.bk === 2 || e.bk === 7) && td < 220) && e.windup <= 0;
+                     !(e.k === 4 && (e.bk === 2 || e.bk === 7) && td < 220) && !(e.windup > 0);
     if (wantMove) {
       const moved = Math.hypot(e.x - prevX, e.y - prevY);
       if (moved < e.sp * DT * 0.25) {
