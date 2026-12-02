@@ -247,7 +247,10 @@
         return;
       }
       if (evType === 11) {
-        if (v[3] === d.me && window.SoundFX) SoundFX.hurt();
+        if (v[3] === d.me) {
+          if (window.SoundFX) SoundFX.hurt();
+          if (window.Render && Render.triggerHurt) Render.triggerHurt();
+        }
         return;
       }
       if (evType === 12) {

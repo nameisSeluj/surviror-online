@@ -5,7 +5,18 @@ window.Render = (function () {
   var lastThemeId = -1;
   var cam = { x: 400, y: 280, init: false };
 
-  var FX = { PA: [], DEC: [], RINGS: [], FLOATS: [], TR: [[], [], [], [], [], []], shake: 0, flashE: {} };
+  var BOSS_RADII = [32, 26, 28, 34, 34, 29, 35, 28, 30, 38];
+
+  var FX = {
+    PA: [], DEC: [], RINGS: [], FLOATS: [],
+    TR: [[], [], [], [], [], []],
+    shake: 0, hurtFlash: 0, flashE: {}
+  };
+
+  function triggerHurt() {
+    FX.hurtFlash = 1.0;
+    FX.shake = Math.max(FX.shake, 7);
+  }
 
   function addRing(x, y, rMax, c, lw) {
     if (FX.RINGS.length >= 26) FX.RINGS.shift();
@@ -28,7 +39,7 @@ window.Render = (function () {
   }
   function resetFx() {
     FX.PA = []; FX.DEC = []; FX.RINGS = []; FX.FLOATS = [];
-    FX.TR = [[], [], [], [], [], []]; FX.shake = 0; FX.flashE = {};
+    FX.TR = [[], [], [], [], [], []]; FX.shake = 0; FX.hurtFlash = 0; FX.flashE = {};
     lastThemeId = -1;
     cam.init = false;
   }
@@ -39,10 +50,76 @@ window.Render = (function () {
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
 
+  function drawBossAuraAndCrown(ctx, bk, r, tt, hit) {
+    if (hit) return;
+    if (bk === 5) {
+      // Archonte du Néant : vortex gravitationnel magenta/violet
+      ctx.strokeStyle = "rgba(232, 121, 249, 0.55)";
+      ctx.lineWidth = 2;
+      for (var v = 0; v < 3; v++) {
+        var sa = tt * 2.6 + v * (TAU / 3);
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 9 + v * 4, sa, sa + 1.3);
+        ctx.stroke();
+      }
+    } else if (bk === 6) {
+      // Colosse d'Airain : blindage forgé crénelé
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 5, tt * 0.8, tt * 0.8 + TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (bk === 7) {
+      // Matriarche Spectrale : halo d'âmes éthérées
+      ctx.fillStyle = "rgba(16, 185, 129, 0.16)";
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 14 + Math.sin(tt * 5) * 3, 0, TAU);
+      ctx.fill();
+    } else if (bk === 8) {
+      // Inquisiteur Solaire : couronne de rayons solaires
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 2.2;
+      for (var s = 0; s < 8; s++) {
+        var ra = tt * 1.5 + s * (TAU / 8);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ra) * (r + 3), Math.sin(ra) * (r + 3));
+        ctx.lineTo(Math.cos(ra) * (r + 13), Math.sin(ra) * (r + 13));
+        ctx.stroke();
+      }
+    } else if (bk === 9) {
+      // Malakor, l'Archinécromancien : cercle rituel nécrotique + couronne dorée
+      ctx.strokeStyle = "rgba(74, 222, 128, 0.65)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 12, -tt * 1.4, -tt * 1.4 + TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Couronne maudite au sommet
+      ctx.fillStyle = "#facc15";
+      ctx.strokeStyle = "#120d0a";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-14, -r + 4);
+      ctx.lineTo(-16, -r - 12);
+      ctx.lineTo(-7, -r - 4);
+      ctx.lineTo(0, -r - 16);
+      ctx.lineTo(7, -r - 4);
+      ctx.lineTo(16, -r - 12);
+      ctx.lineTo(14, -r + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
   function drawEnemy(ctx, e, x, y, hit, a, tt, paused) {
     var k = e[2], bk = e[4] || 0, charging = e[5] || 0, slowed = e[6] || 0;
-    var r = k === 4 ? (bk === 4 ? 36 : (bk === 3 ? 34 : (bk === 1 ? 26 : 31))) : (Sprites.ER[k] || 11);
-    var c = k === 4 ? Sprites.BOSS_COLS[bk] : (Sprites.EC[k] || "#c94a4a");
+    var r = k === 4 ? (BOSS_RADII[bk] || 31) : (Sprites.ER[k] || 11);
+    var c = k === 4 ? (Sprites.BOSS_COLS[bk] || "#9e2a3b") : (Sprites.EC[k] || "#c94a4a");
     var step = paused ? 0 : Math.sin(tt * ((k === 1 || k === 6 || charging) ? 22 : 12) + x * 0.09);
 
     ctx.fillStyle = "rgba(8,6,5,.48)";
@@ -50,19 +127,27 @@ window.Render = (function () {
 
     ctx.save();
     ctx.translate(x, y - Math.abs(step) * 1.8);
-    if (k === 5) ctx.globalAlpha = 0.78;
+    if (k === 5 || (k === 4 && bk === 7)) ctx.globalAlpha = 0.80;
 
-    ctx.fillStyle = k === 6 ? (Math.floor(tt * 14) % 2 ? "#ff9f1c" : "#e04819") : (hit ? "#fff" : (slowed ? "#5bc0eb" : c));
+    if (k === 4) drawBossAuraAndCrown(ctx, bk, r, tt, hit);
+
+    // Corps principal (Malakor possède un cœur obsidienne bordé de vert nécrotique)
+    if (k === 4 && bk === 9 && !hit) {
+      ctx.fillStyle = "#1e1b4b";
+    } else {
+      ctx.fillStyle = k === 6 ? (Math.floor(tt * 14) % 2 ? "#ff9f1c" : "#e04819") : (hit ? "#fff" : (slowed ? "#5bc0eb" : c));
+    }
     ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
-    ctx.strokeStyle = charging ? "#ffd166" : (slowed ? "#aef2ff" : "#120d0a");
-    ctx.lineWidth = k === 4 ? 3.2 : 2.2;
+
+    ctx.strokeStyle = charging ? "#ffd166" : (slowed ? "#aef2ff" : (k === 4 && bk === 9 ? "#4ade80" : "#120d0a"));
+    ctx.lineWidth = k === 4 ? 3.4 : 2.2;
     ctx.stroke();
 
     if (!hit) {
       for (var s = -1; s <= 1; s += 2) {
         var ex = Math.cos(a) * r * 0.38 + Math.cos(a + 1.57) * s * r * 0.35;
         var ey = Math.sin(a) * r * 0.38 + Math.sin(a + 1.57) * s * r * 0.35;
-        ctx.fillStyle = (k === 4 || k === 6) ? "#ffd166" : "#f5ebd6";
+        ctx.fillStyle = (k === 4 && bk === 9) ? "#4ade80" : ((k === 4 || k === 6) ? "#ffd166" : "#f5ebd6");
         ctx.beginPath(); ctx.arc(ex, ey, r * 0.24, 0, TAU); ctx.fill();
         ctx.fillStyle = "#120d0a";
         ctx.beginPath(); ctx.arc(ex + Math.cos(a) * r * 0.08, ey + Math.sin(a) * r * 0.08, r * 0.12, 0, TAU); ctx.fill();
@@ -193,7 +278,6 @@ window.Render = (function () {
   }
 
   function drawOffscreenIndicators(ctx, S, App, camX, camY) {
-    // Indique les alliés à terre et les Boss hors-champ
     S.p.forEach(function (p, pi) {
       if (pi === S.me || !p[4] || !App.vis[pi]) return;
       drawEdgeMarker(ctx, App.vis[pi].x - camX, App.vis[pi].y - camY, Sprites.CO[pi % 6], "RÉA");
@@ -204,7 +288,8 @@ window.Render = (function () {
       var ve = App.visE && App.visE[eid];
       var ex = (ve ? ve.x : e[0]) - camX;
       var ey = (ve ? ve.y : e[1]) - camY;
-      drawEdgeMarker(ctx, ex, ey, "#ff4d4d", "BOSS");
+      var col = Sprites.BOSS_COLS[e[4] || 0] || "#ff4d4d";
+      drawEdgeMarker(ctx, ex, ey, col, "BOSS");
     });
   }
 
@@ -241,14 +326,12 @@ window.Render = (function () {
     ctx.fill();
     ctx.stroke();
 
-    // Rosace centrale
     ctx.strokeStyle = "rgba(229, 169, 60, 0.35)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(mx + (mapW / 2) * sx, my + (mapH / 2) * sy, 12, 0, TAU);
     ctx.stroke();
 
-    // Obstacles
     ctx.fillStyle = "#5a4d3f";
     obstacles.forEach(function (obs) {
       if (obs.shape === "circle") {
@@ -260,15 +343,13 @@ window.Render = (function () {
       }
     });
 
-    // Ennemis & Boss
     S.E.forEach(function (e) {
       var isBoss = e[2] === 4;
-      ctx.fillStyle = isBoss ? "#ffd166" : "#d94e4e";
-      var er = isBoss ? 2.8 : 1.2;
+      ctx.fillStyle = isBoss ? (Sprites.BOSS_COLS[e[4] || 0] || "#ffd166") : "#d94e4e";
+      var er = isBoss ? 3.2 : 1.2;
       ctx.fillRect(mx + e[0] * sx - er / 2, my + e[1] * sy - er / 2, er, er);
     });
 
-    // Joueurs
     S.p.forEach(function (p, pi) {
       var v = App.vis[pi];
       var px = v ? v.x : p[0];
@@ -279,7 +360,6 @@ window.Render = (function () {
       ctx.fill();
     });
 
-    // Cadre de caméra visible
     ctx.strokeStyle = "rgba(240, 230, 214, 0.45)";
     ctx.lineWidth = 1;
     ctx.strokeRect(mx + camX * sx, my + camY * sy, VIEW_W * sx, VIEW_H * sy);
@@ -308,7 +388,10 @@ window.Render = (function () {
     }
     if (S && S.st === "play") lastThemeId = thIdx;
 
-    // Mise à jour fluide de la caméra sur le joueur local
+    if (FX.hurtFlash > 0) {
+      FX.hurtFlash = Math.max(0, FX.hurtFlash - 0.045);
+    }
+
     var focusX = mapW / 2, focusY = mapH / 2;
     if (S && S.p && S.p.length) {
       var meIdx = S.me || 0;
@@ -342,14 +425,12 @@ window.Render = (function () {
     }
     ctx.translate(-cam.x + shX, -cam.y + shY);
 
-    // Dessine uniquement la portion visible de l'arène du château
     var sx = Math.max(0, Math.floor(cam.x));
     var sy = Math.max(0, Math.floor(cam.y));
     var sw = Math.min(mapW - sx, VIEW_W + 4);
     var sh = Math.min(mapH - sy, VIEW_H + 4);
     ctx.drawImage(bgImg, sx, sy, sw, sh, sx, sy, sw, sh);
 
-    // Faille rituelle pulsant au centre du château
     var riftPulse = 0.14 + Math.sin(tt * 3.2) * 0.06 + (S && S.bn ? 0.12 : 0);
     var rg = ctx.createRadialGradient(mapW / 2, mapH / 2, 12, mapW / 2, mapH / 2, 165);
     rg.addColorStop(0, (curTheme && curTheme.rift) || "#ff7b29");
@@ -359,7 +440,6 @@ window.Render = (function () {
     ctx.beginPath(); ctx.arc(mapW / 2, mapH / 2, 165, 0, TAU); ctx.fill();
     ctx.globalAlpha = 1;
 
-    // Halos lumineux des 4 braseros
     obstacles.forEach(function (obs) {
       if (obs.kind !== "brazier") return;
       var bg2 = ctx.createRadialGradient(obs.x, obs.y - 10, 6, obs.x, obs.y - 10, 115);
@@ -392,7 +472,6 @@ window.Render = (function () {
         if (!S.flk) ctx.setLineDash([]);
       });
 
-      // Tri Y-depth pour un rendu 2.5D réaliste entre piliers/remparts, ennemis et joueurs
       var drawList = [];
       obstacles.forEach(function (obs) {
         var baseY = obs.shape === "circle" ? obs.y : (obs.y + obs.h);
@@ -477,6 +556,15 @@ window.Render = (function () {
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
+    // Effet visuel quand le joueur local subit des dégâts (flash rouge périphérique)
+    if (FX.hurtFlash > 0) {
+      var hg = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.24, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.68);
+      hg.addColorStop(0, "rgba(217, 46, 46, 0)");
+      hg.addColorStop(1, "rgba(220, 38, 38, " + (FX.hurtFlash * 0.55).toFixed(3) + ")");
+      ctx.fillStyle = hg;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+
     if (S && S.st !== "lobby") {
       drawOffscreenIndicators(ctx, S, App, cam.x, cam.y);
       drawMinimap(ctx, S, App, mapW, mapH, obstacles, cam.x, cam.y);
@@ -509,5 +597,8 @@ window.Render = (function () {
     }
   }
 
-  return { FX: FX, addRing: addRing, addFloat: addFloat, burst: burst, resetFx: resetFx, drawFrame: drawFrame };
+  return {
+    FX: FX, triggerHurt: triggerHurt,
+    addRing: addRing, addFloat: addFloat, burst: burst, resetFx: resetFx, drawFrame: drawFrame
+  };
 })();
