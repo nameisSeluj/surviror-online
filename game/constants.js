@@ -133,8 +133,8 @@ const MAP_OBSTACLES = [
 const CLASSES = [
   {
     id: 0, name: "Recrue", passive: "Polyvalent",
-    bonus: "+12 % dégâts, +10 % PV max et +10 % XP",
-    apply: s => { s.dmg *= 1.12; s.maxHp += 10; s.hp += 10; s.xpMult *= 1.1; }
+    bonus: "+12 % dégâts, +10 % PV max et +18 % XP",
+    apply: s => { s.dmg *= 1.12; s.maxHp += 10; s.hp += 10; s.xpMult *= 1.18; }
   },
   {
     id: 1, name: "Chevalier", passive: "Rempart",
@@ -289,8 +289,8 @@ const UPGRADES = [
   },
   {
     id: 16, short: "Aimant & XP",
-    desc: m => `Portée aimant +${Math.round(45 * m)} px et +${Math.round(18 * m)} % XP`,
-    apply: (s, m) => { s.magnet += Math.round(45 * m); s.xpMult *= 1 + 0.18 * m; }
+    desc: m => `Portée aimant +${Math.round(65 * m)} px et +${Math.round(32 * m)} % XP`,
+    apply: (s, m) => { s.magnet += Math.round(65 * m); s.xpMult *= 1 + 0.32 * m; }
   }
 ];
 
@@ -362,8 +362,8 @@ const COMBOS = [
   },
   {
     id: 9, name: "Éclair cinétique", req: [4, 16],
-    desc: "+14 % vitesse, -18 % recharge esquive et +55 px portée aimant",
-    apply: s => { s.speed *= 1.14; s.dashCd *= 0.82; s.magnet += 55; }
+    desc: "+14 % vitesse, -18 % recharge esquive, +65 px aimant et +20 % XP",
+    apply: s => { s.speed *= 1.14; s.dashCd *= 0.82; s.magnet += 65; s.xpMult *= 1.20; }
   },
   {
     id: 10, name: "Bastion immortel", req: [13, 6],
