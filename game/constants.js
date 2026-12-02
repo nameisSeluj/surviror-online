@@ -723,11 +723,16 @@ const ENEMIES_INFO = [
 ];
 
 const BOSSES_INFO = [
-  { id: 0, name: "Colosse de Braise", wave: "Vague 5 / 30", role: "Tir circulaire à 360° et onde thermique." },
-  { id: 1, name: "Faucheur Écarlate", wave: "Vague 10 / 35", role: "Charges rapides et salves en éventail." },
-  { id: 2, name: "Léviathan Astral", wave: "Vague 15 / 40", role: "Barrage spiralé continu." },
-  { id: 3, name: "Matriarche Virulente", wave: "Vague 20 / 45", role: "Invoque des nuées et projette des spores." },
-  { id: 4, name: "Seigneur du Néant", wave: "Vague 25 / 50", role: "Combine charges, anneaux et salves." }
+  { id: 0, name: "Colosse de Braise", wave: "Vagues 5 – 45 (Aléatoire)", role: "Tir circulaire à 360°, onde thermique et charge enflammée." },
+  { id: 1, name: "Faucheur Écarlate", wave: "Vagues 5 – 45 (Aléatoire)", role: "Charges enchaînées et salves en éventail." },
+  { id: 2, name: "Léviathan Astral", wave: "Vagues 5 – 45 (Aléatoire)", role: "Vortex d'attraction, téléportation et barrage spiralé." },
+  { id: 3, name: "Matriarche Virulente", wave: "Vagues 5 – 45 (Aléatoire)", role: "Invoque des nuées de sprinteurs et projette des salves en croix." },
+  { id: 4, name: "Seigneur du Néant", wave: "Vagues 5 – 45 (Aléatoire)", role: "Combine téléportations centrales, anneaux et tirs précis." },
+  { id: 5, name: "Archonte du Néant", wave: "Vagues 5 – 45 (Aléatoire)", role: "Téléportation tactique sur les flancs, croix rotative et puits gravitationnel." },
+  { id: 6, name: "Colosse d'Airain", wave: "Vagues 5 – 45 (Aléatoire)", role: "Charge blindée rebondissant sur les remparts avec onde sismique à l'impact." },
+  { id: 7, name: "Matriarche Spectrale", wave: "Vagues 5 – 45 (Aléatoire)", role: "Invoque des spectres et déploie des anneaux d'âmes en expansion." },
+  { id: 8, name: "Inquisiteur Solaire", wave: "Vagues 5 – 45 (Aléatoire)", role: "Rayon solaire balayant, éclats radieux et salves convergentes." },
+  { id: 9, name: "Malakor, l'Archinécromancien", wave: "Vague 50 (Boss Final)", role: "Maître du rituel ayant brisé le château : invocations, double spirale nécrotique et déchaînement final." }
 ];
 
 const INITIAL_PATCH_NOTES = [

@@ -4,7 +4,18 @@ window.Sprites = (function () {
   var CO_DARK = ["#2b663f", "#2c4f87", "#8c5a19", "#853040", "#573485", "#226964"];
   var EC = ["#c94a4a", "#d97b38", "#7e52a0", "#cbb042", "#9e2a3b", "#4fb3bf", "#ff6b2b", "#b8432e", "#4e8c6f", "#8e44ad"];
   var ER = [11, 8, 17, 10, 30, 10, 9, 13, 12, 13];
-  var BOSS_COLS = ["#9e2a3b", "#c4492b", "#3b7a9e", "#7a3b9e", "#b88628"];
+  var BOSS_COLS = [
+    "#9e2a3b", // 0: Colosse de Braise
+    "#c4492b", // 1: Faucheur Écarlate
+    "#3b7a9e", // 2: Léviathan Astral
+    "#7a3b9e", // 3: Matriarche Virulente
+    "#b88628", // 4: Seigneur du Néant
+    "#6c2bd9", // 5: Archonte du Néant
+    "#b45309", // 6: Colosse d'Airain
+    "#10b981", // 7: Matriarche Spectrale
+    "#eab308", // 8: Inquisiteur Solaire
+    "#4ade80"  // 9: Malakor, l'Archinécromancien
+  ];
 
   function svgUri(inner) {
     return "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' + inner + "</svg>");
