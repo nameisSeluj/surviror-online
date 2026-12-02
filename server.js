@@ -515,8 +515,8 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody(req);
     const username = String(body.username || "").trim();
     const password = String(body.password || "");
-    if (!/^[a-zA-Z0-9_-]{3,18}$/.test(username)) {
-      return sendJson(res, 400, { error: "Pseudo invalide (3-18 car. alphanumériques)." });
+    if (!/^[a-zA-Z0-9_-]{3,24}$/.test(username)) {
+      return sendJson(res, 400, { error: "Pseudo invalide (3-24 car. alphanumériques)." });
     }
     if (password.length < 4) {
       return sendJson(res, 400, { error: "Mot de passe trop court (min. 4 car.)." });
@@ -785,8 +785,8 @@ wss.on("connection", ws => {
       if (curRoom) return;
       const user = getUserFromToken(msg.token);
       const nick = user
-        ? user.username
-        : (String(msg.n || "").trim().slice(0, 14) || "Survivant");
+      ? user.username
+      : (String(msg.n || "").trim().slice(0, 24) || "Survivant");
       const preferredSkin = user ? user.skin : msg.sk;
       const elo = user ? (user.elo || 0) : 0;
       const rank = getRankFromElo(elo);

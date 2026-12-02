@@ -312,7 +312,7 @@ window.UI = (function () {
     } else {
       authHtml = '<div class="auth-box">' +
         '<div class="row">' +
-          '<input id="authUser" maxlength="18" placeholder="Pseudo compte">' +
+          '<input id="authUser" maxlength="24" placeholder="Pseudo compte">' +
           '<input id="authPass" type="password" maxlength="32" placeholder="Mot de passe">' +
           '<button type="button" id="btnLogin">Connexion</button>' +
           '<button type="button" id="btnRegister">Créer compte</button>' +
@@ -320,7 +320,7 @@ window.UI = (function () {
         '<div id="authErr" class="auth-err"></div>' +
         '<div class="row" style="margin-top:2px">' +
           '<span style="color:var(--muted);font-size:.71rem">Ou jouer en invité :</span>' +
-          '<input id="guestNick" maxlength="14" placeholder="Pseudo invité" value="' + esc(App.guestNick) + '">' +
+          '<input id="guestNick" maxlength="24" placeholder="Pseudo invité" value="' + esc(App.guestNick) + '">' +
         "</div>" +
       "</div>";
     }
@@ -941,7 +941,7 @@ window.UI = (function () {
     subModal.innerHTML = '<div class="modal-box">' +
       '<div class="modal-head"><h3>Liste d’Amis (' + friends.length + ')</h3><button type="button" class="back" id="mClose">Fermer</button></div>' +
       '<form class="row" id="addFriendForm">' +
-        '<input id="friendNameIn" maxlength="18" placeholder="Pseudo du joueur à ajouter…">' +
+        '<input id="friendNameIn" maxlength="24" placeholder="Pseudo du joueur à ajouter…">' +
         '<button type="submit" class="main">Ajouter</button>' +
       "</form>" +
       (msgErr ? '<div class="auth-err">' + esc(msgErr) + "</div>" : "") +
