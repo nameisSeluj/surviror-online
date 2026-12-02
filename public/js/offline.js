@@ -1,7 +1,7 @@
 window.OfflineSolo = (function () {
   var loaded = false;
   var loadingPromise = null;
-  var C = null, U = null, E = null;
+  var C = null, U = null, ENT = null, E = null;
   var room = null;
   var player = null;
   var timer = null;
@@ -36,7 +36,8 @@ window.OfflineSolo = (function () {
       var req = function (id) {
         if (id.indexOf("constants") !== -1) return cache.constants;
         if (id.indexOf("upgrades") !== -1) return cache.upgrades;
-        if (id.indexOf("enemies") !== -1 || id.indexOf("entities") !== -1) return cache.enemies;
+        if (id.indexOf("entities") !== -1 || id.indexOf("enemies") !== -1) return cache.entities;
+        if (id.indexOf("engine") !== -1) return cache.engine;
         throw new Error("Module inconnu: " + id);
       };
       var fn = new Function("module", "exports", "require", code);
@@ -50,9 +51,27 @@ window.OfflineSolo = (function () {
     if (loadingPromise) return loadingPromise;
     var cache = {};
     loadingPromise = loadScriptAsModule("constants.js", cache)
-      .then(function (c) { cache.constants = c; C = c; return loadScriptAsModule("upgrades.js", cache); })
-      .then(function (u) { cache.upgrades = u; U = u; return loadScriptAsModule("engine.js", cache); })
-      .then(function (e) { E = e; loaded = true; })
+      .then(function (c) {
+        cache.constants = c;
+        C = c;
+        return loadScriptAsModule("upgrades.js", cache);
+      })
+      .then(function (u) {
+        cache.upgrades = u;
+        U = u;
+        return loadScriptAsModule("entities.js", cache);
+      })
+      .then(function (ent) {
+        cache.entities = ent;
+        cache.enemies = ent;
+        ENT = ent;
+        return loadScriptAsModule("engine.js", cache);
+      })
+      .then(function (e) {
+        cache.engine = e;
+        E = e;
+        loaded = true;
+      })
       .catch(function (err) {
         loadingPromise = null;
         throw err;
@@ -87,7 +106,6 @@ window.OfflineSolo = (function () {
       waves: (function () {
         var list = [];
         var maxW = C.MAX_WAVE || 50;
-        var regularBosses = (C.BOSSES_INFO || []).filter(function (b) { return b.id < 9; });
         var finalBoss = (C.BOSSES_INFO || []).find(function (b) { return b.id === 9; });
         for (var w = 1; w <= maxW; w++) {
           var active = (C.ENEMIES_INFO || []).filter(function (m) { return w >= m.waveMin; }).map(function (m) { return m.name; });
@@ -96,8 +114,8 @@ window.OfflineSolo = (function () {
           if (w === maxW) {
             boss = finalBoss ? finalBoss.name : "Malakor, l'Archinécromancien";
             baseCount = Math.round(10 + w * 0.6);
-          } else if (w % 5 === 0 && regularBosses.length) {
-            boss = regularBosses[Math.floor((w / 5 - 1) % regularBosses.length)].name;
+          } else if (w % 5 === 0) {
+            boss = "Boss aléatoire";
             baseCount = Math.round(6 + w * 0.8);
           }
           var hpMult = ((1 + (w - 1) * 0.038) * Math.pow(1.34, Math.floor((w - 1) / 5))).toFixed(2);
