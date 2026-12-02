@@ -7,10 +7,12 @@ window.OfflineSolo = (function () {
   var timer = null;
   var snapCallback = null;
 
-  function fetchFirstOk(urls) {
+  function fetchFirstOk(urls, label) {
     var idx = 0;
     function next() {
-      if (idx >= urls.length) return Promise.reject(new Error("Fichier moteur introuvable"));
+      if (idx >= urls.length) {
+        return Promise.reject(new Error("Fichier moteur introuvable : " + label));
+      }
       var url = urls[idx++];
       return fetch(url).then(function (r) {
         if (!r.ok) return next();
@@ -27,11 +29,12 @@ window.OfflineSolo = (function () {
     var candidates = [
       "./game/" + relPath,
       "../game/" + relPath,
+      "../../game/" + relPath,
       "/game/" + relPath
     ];
     if (apiBase) candidates.push(apiBase + "/game/" + relPath);
 
-    return fetchFirstOk(candidates).then(function (code) {
+    return fetchFirstOk(candidates, relPath).then(function (code) {
       var mod = { exports: {} };
       var req = function (id) {
         if (id.indexOf("constants") !== -1) return cache.constants;
