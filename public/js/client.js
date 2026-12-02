@@ -251,7 +251,8 @@
       lastHp = [];
       lastEHp = {};
       var nick = (App.user && App.user.username) || App.guestNick || "Survivant";
-      OfflineSolo.start({ diff: diff || "medium", name: nick, skin: App.selectedSkin }, function (d) {
+      var snapHandler = function (d) {
+        if (!d) return;
         if (d.t === "chat") {
           App.chatLog.push(d);
           if (App.chatLog.length > 40) App.chatLog.shift();
@@ -259,10 +260,21 @@
           return;
         }
         onSnapshot(d);
-      }).catch(function () {
-        App.isOffline = false;
-        UI.showHome(App, "Impossible de démarrer le mode hors ligne.");
-      });
+      };
+
+      Promise.resolve()
+        .then(function () {
+          return OfflineSolo.start({
+            diff: diff || "medium",
+            name: nick,
+            skin: App.selectedSkin
+          }, snapHandler);
+        })
+        .catch(function (err) {
+          console.error("[OfflineSolo] Erreur démarrage :", err);
+          App.isOffline = false;
+          UI.showHome(App, "Erreur mode hors ligne : " + (err && err.message ? err.message : "échec du chargement"));
+        });
     },
     leaveRoom: function () {
       if (App.isOffline && window.OfflineSolo) {

@@ -406,7 +406,30 @@ function spawnBoss(r, forcedType) {
   const nDmg = (1 + (pCount - 1) * 0.18) * diff.dmgMult;
   const scHp = bossHpScale(w);
   const scDmg = bossDmgScale(w);
-  const bType = forcedType !== undefined ? forcedType : Math.floor((w / 5 - 1) % 9);
+
+  let bType;
+  if (forcedType !== undefined) {
+    bType = forcedType;
+  } else {
+    // Pool aléatoire parmi les 9 boss (0 à 8) sans répéter le précédent tant que le cycle n'est pas terminé
+    if (!Array.isArray(r._bossPool) || r._bossPool.length === 0) {
+      r._bossPool = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+      for (let i = r._bossPool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = r._bossPool[i];
+        r._bossPool[i] = r._bossPool[j];
+        r._bossPool[j] = tmp;
+      }
+      if (r._lastBoss !== undefined && r._bossPool[r._bossPool.length - 1] === r._lastBoss) {
+        const swapIdx = Math.floor(Math.random() * (r._bossPool.length - 1));
+        const tmp = r._bossPool[r._bossPool.length - 1];
+        r._bossPool[r._bossPool.length - 1] = r._bossPool[swapIdx];
+        r._bossPool[swapIdx] = tmp;
+      }
+    }
+    bType = r._bossPool.pop();
+    r._lastBoss = bType;
+  }
 
   const e = {
     id: ++r.eid, k: 4, bk: bType, r: 30, xp: 15 + Math.floor(w / 2),
