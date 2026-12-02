@@ -1,6 +1,7 @@
 const { W, H, WALL_PAD, DT, DIFFICULTIES, MAP_OBSTACLES } = require("./constants");
 
 const TAU = Math.PI * 2;
+const ARENA_MARGIN = Math.max(Number(WALL_PAD) || 0, 48);
 const rnd = (a, b) => a + Math.random() * (b - a);
 const dist2 = (ax, ay, bx, by) => {
   const dx = ax - bx;
@@ -29,9 +30,14 @@ function distToSegment2(ax, ay, bx, by, px, py) {
   return dx * dx + dy * dy;
 }
 
-// --- Détection d'obstacles et maintien dans l'arène ---
+// --- Détection d'obstacles et maintien strict dans l'arène ---
 function isPointBlocked(px, py, rad) {
-  if (px < WALL_PAD + rad || px > W - WALL_PAD - rad || py < WALL_PAD + rad || py > H - WALL_PAD - rad) {
+  if (
+    px < ARENA_MARGIN + rad ||
+    px > W - ARENA_MARGIN - rad ||
+    py < ARENA_MARGIN + rad ||
+    py > H - ARENA_MARGIN - rad
+  ) {
     return true;
   }
   for (let i = 0; i < MAP_OBSTACLES.length; i++) {
@@ -54,10 +60,10 @@ function isPointBlocked(px, py, rad) {
 
 function resolveArenaBounds(e) {
   const rad = e.r || 11;
-  const minX = WALL_PAD + rad;
-  const maxX = W - WALL_PAD - rad;
-  const minY = WALL_PAD + rad;
-  const maxY = H - WALL_PAD - rad;
+  const minX = ARENA_MARGIN + rad;
+  const maxX = W - ARENA_MARGIN - rad;
+  const minY = ARENA_MARGIN + rad;
+  const maxY = H - ARENA_MARGIN - rad;
 
   if (e.x < minX) e.x = minX;
   else if (e.x > maxX) e.x = maxX;
@@ -88,7 +94,6 @@ function resolveArenaBounds(e) {
           e.x += (dx / d) * (rad - d);
           e.y += (dy / d) * (rad - d);
         } else {
-          // Centre exactement à l'intérieur d'un rectangle : expulsion par le bord le plus proche
           const dl = Math.abs(e.x - obs.x);
           const dr = Math.abs(obs.x + obs.w - e.x);
           const dt = Math.abs(e.y - obs.y);
@@ -108,7 +113,7 @@ function hasLineOfSight(ax, ay, bx, by, rad) {
   const dx = bx - ax;
   const dy = by - ay;
   const dist = Math.hypot(dx, dy);
-  const steps = Math.ceil(dist / 18);
+  const steps = Math.max(2, Math.ceil(dist / 14));
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     if (isPointBlocked(ax + dx * t, ay + dy * t, rad)) return false;
@@ -116,8 +121,8 @@ function hasLineOfSight(ax, ay, bx, by, rad) {
   return true;
 }
 
-// --- Flow Field (BFS sur grille) pour contourner proprement tous les grands murs ---
-const FLOW_CELL = 32;
+// --- Flow Field (BFS sur grille fine 24x24) ---
+const FLOW_CELL = 24;
 const FLOW_COLS = Math.ceil(W / FLOW_CELL);
 const FLOW_ROWS = Math.ceil(H / FLOW_CELL);
 const FLOW_SIZE = FLOW_COLS * FLOW_ROWS;
@@ -134,7 +139,7 @@ function getStaticBlockedGrid() {
     for (let gx = 0; gx < FLOW_COLS; gx++) {
       const cx = gx * FLOW_CELL + FLOW_CELL * 0.5;
       const cy = gy * FLOW_CELL + FLOW_CELL * 0.5;
-      if (isPointBlocked(cx, cy, 14)) {
+      if (isPointBlocked(cx, cy, 9)) {
         STATIC_BLOCKED[gy * FLOW_COLS + gx] = 1;
       }
     }
@@ -155,7 +160,7 @@ function updateFlowField(r, alivePlayers) {
   const ff = r._flow;
   ff.timer -= DT;
   if (ff.timer > 0) return;
-  ff.timer = 0.15;
+  ff.timer = 0.12;
 
   const blocked = getStaticBlockedGrid();
   const dist = ff.dist;
@@ -174,8 +179,8 @@ function updateFlowField(r, alivePlayers) {
     if (blocked[idx]) {
       let bestIdx = -1;
       let bestD2 = 1e9;
-      for (let oy = -2; oy <= 2; oy++) {
-        for (let ox = -2; ox <= 2; ox++) {
+      for (let oy = -3; oy <= 3; oy++) {
+        for (let ox = -3; ox <= 3; ox++) {
           const nx = gx + ox;
           const ny = gy + oy;
           if (nx < 0 || nx >= FLOW_COLS || ny < 0 || ny >= FLOW_ROWS) continue;
@@ -209,11 +214,7 @@ function updateFlowField(r, alivePlayers) {
       if (nx < 0 || nx >= FLOW_COLS || ny < 0 || ny >= FLOW_ROWS) continue;
       const nIdx = ny * FLOW_COLS + nx;
       if (blocked[nIdx]) continue;
-
-      // Empêche de couper en diagonale à travers le coin d'un mur
-      if (dx !== 0 && dy !== 0) {
-        if (blocked[cy * FLOW_COLS + nx] || blocked[ny * FLOW_COLS + cx]) continue;
-      }
+      if (dx !== 0 && dy !== 0 && (blocked[cy * FLOW_COLS + nx] || blocked[ny * FLOW_COLS + cx])) continue;
 
       const nd = baseD + FLOW_DIRS[d][2];
       if (nd < dist[nIdx]) {
@@ -223,7 +224,6 @@ function updateFlowField(r, alivePlayers) {
     }
   }
 
-  // Calcule le vecteur unitaire de descente vers la cible pour chaque cellule
   for (let gy = 0; gy < FLOW_ROWS; gy++) {
     for (let gx = 0; gx < FLOW_COLS; gx++) {
       const idx = gy * FLOW_COLS + gx;
@@ -262,28 +262,66 @@ function updateFlowField(r, alivePlayers) {
 
 function steerDirection(r, e, targetX, targetY) {
   const rad = (e.r || 11) + 2;
+  const baseAng = Math.atan2(targetY - e.y, targetX - e.x);
 
-  // Ligne de vue directe dégagée : déplacement rectiligne vers la cible
-  if (hasLineOfSight(e.x, e.y, targetX, targetY, rad)) {
-    const ang = Math.atan2(targetY - e.y, targetX - e.x);
-    return [Math.cos(ang), Math.sin(ang)];
+  // 1. Si le mob est en contournement forcé (anti-blocage), il longe le mur perpendiculairement
+  if (e.bypassT > 0) {
+    e.bypassT -= DT;
+    const tangAng = baseAng + (Math.PI * 0.5) * (e.bypassSide || 1);
+    const tx = Math.cos(tangAng);
+    const ty = Math.sin(tangAng);
+    // Si le chemin latéral est libre, on avance franchement sur le côté
+    if (!isPointBlocked(e.x + tx * (rad + 14), e.y + ty * (rad + 14), rad)) {
+      return [tx, ty];
+    }
+    // Sinon on inverse le sens de contournement
+    e.bypassSide = -(e.bypassSide || 1);
+    const revAng = baseAng + (Math.PI * 0.5) * e.bypassSide;
+    return [Math.cos(revAng), Math.sin(revAng)];
   }
 
-  // Sinon, suit le champ de vecteurs (Flow Field) autour des grands murs
+  // 2. Ligne de vue directe dégagée
+  if (hasLineOfSight(e.x, e.y, targetX, targetY, rad)) {
+    return [Math.cos(baseAng), Math.sin(baseAng)];
+  }
+
+  // 3. Flow Field (cherche la cellule courante ou la cellule libre la plus proche)
   const ff = r._flow;
   if (ff) {
     const gx = Math.max(0, Math.min(FLOW_COLS - 1, Math.floor(e.x / FLOW_CELL)));
     const gy = Math.max(0, Math.min(FLOW_ROWS - 1, Math.floor(e.y / FLOW_CELL)));
     const idx = gy * FLOW_COLS + gx;
-    const vx = ff.vx[idx];
-    const vy = ff.vy[idx];
-    if (vx !== 0 || vy !== 0) {
-      return [vx, vy];
+    if (ff.vx[idx] !== 0 || ff.vy[idx] !== 0) {
+      return [ff.vx[idx], ff.vy[idx]];
     }
+    // Si le centre du mob est dans une case de bordure, cherche le vecteur d'une case voisine libre
+    let bestD = 1e8;
+    let bvx = 0, bvy = 0;
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const nx = gx + ox, ny = gy + oy;
+        if (nx < 0 || nx >= FLOW_COLS || ny < 0 || ny >= FLOW_ROWS) continue;
+        const nIdx = ny * FLOW_COLS + nx;
+        if (ff.dist[nIdx] < bestD && (ff.vx[nIdx] !== 0 || ff.vy[nIdx] !== 0)) {
+          bestD = ff.dist[nIdx];
+          bvx = ff.vx[nIdx];
+          bvy = ff.vy[nIdx];
+        }
+      }
+    }
+    if (bvx !== 0 || bvy !== 0) return [bvx, bvy];
   }
 
-  const fallback = Math.atan2(targetY - e.y, targetX - e.x);
-  return [Math.cos(fallback), Math.sin(fallback)];
+  // 4. Fallback éventail large
+  const side = e.id % 2 === 0 ? 1 : -1;
+  for (let i = 1; i <= 6; i++) {
+    const testAng = baseAng + side * (i * 0.45);
+    const ca = Math.cos(testAng), sa = Math.sin(testAng);
+    if (!isPointBlocked(e.x + ca * (rad + 18), e.y + sa * (rad + 18), rad)) {
+      return [ca, sa];
+    }
+  }
+  return [Math.cos(baseAng), Math.sin(baseAng)];
 }
 
 const bossHpScale = w => (1 + (Math.max(1, w) - 1) * 0.09) * Math.pow(1.55, Math.floor((Math.max(1, w) - 1) / 5));
@@ -291,17 +329,17 @@ const bossDmgScale = w => (1 + (Math.max(1, w) - 1) * 0.06) * Math.pow(1.24, Mat
 const mobHpScale = w => (1 + (Math.max(1, w) - 1) * 0.038) * Math.pow(1.34, Math.floor((Math.max(1, w) - 1) / 5));
 const mobDmgScale = w => (1 + (Math.max(1, w) - 1) * 0.02) * Math.pow(1.12, Math.floor((Math.max(1, w) - 1) / 5));
 
-// --- Spawn strictement à l'intérieur des limites de l'arène et hors des murs ---
+// --- Spawn strictement à l'intérieur des remparts (ARENA_MARGIN) ---
 function edgePos(m, r) {
-  const pad = WALL_PAD + m + 6;
+  const pad = ARENA_MARGIN + m + 8;
   const minX = pad;
-  const maxX = W - pad;
+  const maxX = Math.max(minX + 20, W - pad);
   const minY = pad;
-  const maxY = H - pad;
-  const band = 56;
+  const maxY = Math.max(minY + 20, H - pad);
+  const band = 52;
   const alive = r && r.pl ? r.pl.filter(p => !p.down) : [];
 
-  for (let attempt = 0; attempt < 28; attempt++) {
+  for (let attempt = 0; attempt < 32; attempt++) {
     const side = Math.floor(Math.random() * 4);
     let x, y;
     if (side === 0) {
@@ -318,10 +356,9 @@ function edgePos(m, r) {
       y = rnd(minY, maxY);
     }
 
-    if (isPointBlocked(x, y, m + 3)) continue;
+    if (isPointBlocked(x, y, m + 4)) continue;
 
-    // Évite de faire apparaître un mob directement sur un joueur proche du bord
-    const minSafeD2 = attempt < 18 ? 260 * 260 : 130 * 130;
+    const minSafeD2 = attempt < 20 ? 250 * 250 : 120 * 120;
     let tooClose = false;
     for (let i = 0; i < alive.length; i++) {
       if (dist2(x, y, alive[i].x, alive[i].y) < minSafeD2) {
@@ -332,25 +369,24 @@ function edgePos(m, r) {
     if (!tooClose) return [x, y];
   }
 
-  // Fallback garanti valide dans l'arène
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let attempt = 0; attempt < 25; attempt++) {
     const x = rnd(minX, maxX);
     const y = rnd(minY, maxY);
     if (!isPointBlocked(x, y, m + 2)) return [x, y];
   }
-  return [W * 0.5, minY + 12];
+  return [W * 0.5, minY + 14];
 }
 
 function findSafeArenaPoint(x, y, rad) {
-  const minX = WALL_PAD + rad + 4;
-  const maxX = W - WALL_PAD - rad - 4;
-  const minY = WALL_PAD + rad + 4;
-  const maxY = H - WALL_PAD - rad - 4;
+  const minX = ARENA_MARGIN + rad + 4;
+  const maxX = W - ARENA_MARGIN - rad - 4;
+  const minY = ARENA_MARGIN + rad + 4;
+  const maxY = H - ARENA_MARGIN - rad - 4;
   const cx = Math.max(minX, Math.min(maxX, x));
   const cy = Math.max(minY, Math.min(maxY, y));
   if (!isPointBlocked(cx, cy, rad)) return [cx, cy];
 
-  for (let radius = 24; radius <= 160; radius += 24) {
+  for (let radius = 24; radius <= 180; radius += 24) {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * TAU;
       const tx = Math.max(minX, Math.min(maxX, cx + Math.cos(a) * radius));
@@ -379,38 +415,28 @@ function spawnBoss(r, forcedType) {
     id: ++r.eid, k: 4, bk: bType, r: 30, xp: 15 + Math.floor(w / 2),
     d: 26 * nDmg * scDmg, bd: 13 * nDmg * scDmg,
     sh: 2.0, sp2: 3.2, sp3: 5.5, dash: 0, chain: 0, windup: 0, spiral: 0,
-    healCount: 0, vx: 0, vy: 0, slow: 0, slowVal: 0, steerSide: 0
+    healCount: 0, vx: 0, vy: 0, slow: 0, slowVal: 0, bypassT: 0, bypassSide: 1
   };
 
   if (bType === 0) {
-    // Colosse de Braise
     e.hp = (145 + w * 24) * nHp * scHp; e.sp = 38 * diff.spdMult; e.r = 32; e.d = 30 * nDmg * scDmg;
   } else if (bType === 1) {
-    // Faucheur Écarlate
     e.hp = (120 + w * 20) * nHp * scHp; e.sp = 64 * diff.spdMult; e.r = 26; e.d = 24 * nDmg * scDmg;
   } else if (bType === 2) {
-    // Léviathan Astral
     e.hp = (130 + w * 21) * nHp * scHp; e.sp = 34 * diff.spdMult; e.r = 28; e.bd = 7.5 * nDmg * scDmg;
   } else if (bType === 3) {
-    // Matriarche Virulente
     e.hp = (160 + w * 25) * nHp * scHp; e.sp = 30 * diff.spdMult; e.r = 34;
   } else if (bType === 4) {
-    // Seigneur du Néant
     e.hp = (175 + w * 26) * nHp * scHp; e.sp = 42 * diff.spdMult; e.r = 34; e.d = 31 * nDmg * scDmg; e.bd = 14 * nDmg * scDmg;
   } else if (bType === 5) {
-    // Archonte du Néant
     e.hp = (140 + w * 22) * nHp * scHp; e.sp = 46 * diff.spdMult; e.r = 29; e.bd = 11 * nDmg * scDmg;
   } else if (bType === 6) {
-    // Colosse d'Airain
     e.hp = (185 + w * 28) * nHp * scHp; e.sp = 35 * diff.spdMult; e.r = 35; e.d = 34 * nDmg * scDmg; e.bd = 13 * nDmg * scDmg;
   } else if (bType === 7) {
-    // Matriarche Spectrale
     e.hp = (135 + w * 22) * nHp * scHp; e.sp = 48 * diff.spdMult; e.r = 28; e.bd = 10 * nDmg * scDmg;
   } else if (bType === 8) {
-    // Inquisiteur Solaire
     e.hp = (150 + w * 24) * nHp * scHp; e.sp = 44 * diff.spdMult; e.r = 30; e.bd = 12 * nDmg * scDmg;
   } else {
-    // Malakor, l'Archinécromancien (Boss Final Vague 50)
     e.hp = (260 + w * 38) * nHp * scHp;
     e.sp = 45 * diff.spdMult;
     e.r = 38;
@@ -457,7 +483,7 @@ function spawnEnemy(r) {
 
   const [x, y] = edgePos(e.r, r);
   e.sp *= diff.spdMult;
-  e.id = ++r.eid; e.x = x; e.y = y; e.mh = e.hp; e.bc = 0; e.slow = 0; e.slowVal = 0; e.steerSide = 0;
+  e.id = ++r.eid; e.x = x; e.y = y; e.mh = e.hp; e.bc = 0; e.slow = 0; e.slowVal = 0; e.bypassT = 0; e.bypassSide = 1;
   r.E.push(e);
 }
 
@@ -564,6 +590,9 @@ function updateEnemies(r, al, pRate, damagePlayer) {
       if (d2 < td2) { td2 = d2; t = p; }
     }
     if (!t) break;
+
+    const prevX = e.x;
+    const prevY = e.y;
     const td = Math.sqrt(td2) || 1;
     const [dirX, dirY] = steerDirection(r, e, t.x, t.y);
 
@@ -572,7 +601,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
       const rMult = pRate * (enraged ? 1.32 : 1);
 
       if (e.bk === 0) {
-        // 0: Colosse de Braise
         if (e.dash > 0) {
           e.dash -= DT;
           e.x += e.vx * DT;
@@ -610,7 +638,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           }
         }
       } else if (e.bk === 1) {
-        // 1: Faucheur Écarlate
         if (e.dash > 0) {
           e.dash -= DT;
           e.x += e.vx * DT;
@@ -641,7 +668,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           }
         }
       } else if (e.bk === 2) {
-        // 2: Léviathan Astral
         const v = td < 220 ? 0 : e.sp * slowFactor;
         e.x += dirX * v * DT;
         e.y += dirY * v * DT;
@@ -683,7 +709,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           }
         }
       } else if (e.bk === 3) {
-        // 3: Matriarche Virulente
         e.x += dirX * e.sp * slowFactor * DT;
         e.y += dirY * e.sp * slowFactor * DT;
         e.sp2 -= DT * rMult;
@@ -695,7 +720,7 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           for (let i = 0; i < 3; i++) {
             const sa = i * 2.09 + r.t;
             const [sx, sy] = findSafeArenaPoint(e.x + Math.cos(sa) * 40, e.y + Math.sin(sa) * 40, 8);
-            const m = { id: ++r.eid, k: 1, r: 8, hp: (1.8 + r.wave * 0.2) * nHp * scHp, sp: 104 * diff.spdMult, xp: 1, d: 8 * nDmg * scDmg, x: sx, y: sy, bc: 0, slow: 0, slowVal: 0, steerSide: 0 };
+            const m = { id: ++r.eid, k: 1, r: 8, hp: (1.8 + r.wave * 0.2) * nHp * scHp, sp: 104 * diff.spdMult, xp: 1, d: 8 * nDmg * scDmg, x: sx, y: sy, bc: 0, slow: 0, slowVal: 0, bypassT: 0, bypassSide: 1 };
             m.mh = m.hp; r.E.push(m);
           }
           if (r.E.length > 6 && (e.healCount || 0) < 4) {
@@ -712,7 +737,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           }
         }
       } else if (e.bk === 4) {
-        // 4: Seigneur du Néant
         if (e.windup > 0) {
           e.windup -= DT;
           if (e.windup <= 0) {
@@ -746,7 +770,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           }
         }
       } else if (e.bk === 5) {
-        // 5: Archonte du Néant
         e.x += dirX * e.sp * slowFactor * DT;
         e.y += dirY * e.sp * slowFactor * DT;
         for (const p of al) {
@@ -781,7 +804,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           }
         }
       } else if (e.bk === 6) {
-        // 6: Colosse d'Airain
         if (e.dash > 0) {
           e.dash -= DT;
           e.x += e.vx * DT;
@@ -816,7 +838,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           }
         }
       } else if (e.bk === 7) {
-        // 7: Matriarche Spectrale
         const v = td < 200 ? 0 : e.sp * slowFactor;
         e.x += dirX * v * DT;
         e.y += dirY * v * DT;
@@ -843,13 +864,12 @@ function updateEnemies(r, al, pRate, damagePlayer) {
             const m = {
               id: ++r.eid, k: 5, r: 10, hp: (2.2 + r.wave * 0.25) * nHp * scHp, sp: 74 * diff.spdMult,
               xp: 1, d: 8 * nDmg * scDmg, tp: 2.4, x: sx, y: sy,
-              bc: 0, slow: 0, slowVal: 0, steerSide: 0
+              bc: 0, slow: 0, slowVal: 0, bypassT: 0, bypassSide: 1
             };
             m.mh = m.hp; r.E.push(m);
           }
         }
       } else if (e.bk === 8) {
-        // 8: Inquisiteur Solaire
         e.x += dirX * e.sp * slowFactor * DT;
         e.y += dirY * e.sp * slowFactor * DT;
         e.sh -= DT * rMult;
@@ -870,7 +890,6 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           }
         }
       } else {
-        // 9: Malakor, l'Archinécromancien (Boss Final Vague 50)
         const phase3 = e.hp < e.mh * 0.30;
         const phase2 = e.hp < e.mh * 0.65;
         const fMult = rMult * (phase3 ? 1.35 : (phase2 ? 1.15 : 1));
@@ -916,7 +935,7 @@ function updateEnemies(r, al, pRate, damagePlayer) {
                 const m = {
                   id: ++r.eid, k: 8, r: 12, hp: (3.5 + r.wave * 0.35) * nHp * scHp, sp: 46 * diff.spdMult,
                   xp: 2, d: 9 * nDmg * scDmg, bd: 10 * nDmg * scDmg, sh: 2.0,
-                  x: sx, y: sy, bc: 0, slow: 0, slowVal: 0, steerSide: 0
+                  x: sx, y: sy, bc: 0, slow: 0, slowVal: 0, bypassT: 0, bypassSide: 1
                 };
                 m.mh = m.hp; r.E.push(m);
               }
@@ -989,7 +1008,7 @@ function updateEnemies(r, al, pRate, damagePlayer) {
           const [sx, sy] = findSafeArenaPoint(e.x + Math.cos(a) * 26, e.y + Math.sin(a) * 26, 8);
           const m = {
             id: ++r.eid, k: 1, r: 8, hp: (1.2 + r.wave * 0.18) * nHp * scHp, sp: 98 * diff.spdMult, xp: 1, d: 6 * nDmg * scDmg,
-            x: sx, y: sy, bc: 0, slow: 0, slowVal: 0, steerSide: 0
+            x: sx, y: sy, bc: 0, slow: 0, slowVal: 0, bypassT: 0, bypassSide: 1
           };
           m.mh = m.hp; r.E.push(m);
         }
@@ -1030,6 +1049,23 @@ function updateEnemies(r, al, pRate, damagePlayer) {
     }
 
     resolveArenaBounds(e);
+
+    // Détection de blocage : si le mob voulait avancer mais n'a presque pas bougé, active le contournement latéral
+    const wantMove = !(e.k === 3 && td < 220) && !(e.k === 8 && td < 250) && !(e.k === 9 && td < 260) &&
+                     !(e.k === 4 && (e.bk === 2 || e.bk === 7) && td < 220) && e.windup <= 0;
+    if (wantMove) {
+      const moved = Math.hypot(e.x - prevX, e.y - prevY);
+      if (moved < e.sp * DT * 0.25) {
+        e.stuckT = (e.stuckT || 0) + DT;
+        if (e.stuckT >= 0.35) {
+          e.stuckT = 0;
+          e.bypassT = 0.75;
+          e.bypassSide = (e.bypassSide || (e.id % 2 === 0 ? 1 : -1));
+        }
+      } else {
+        e.stuckT = Math.max(0, (e.stuckT || 0) - DT);
+      }
+    }
 
     if (td < e.r + t.r && t.invT <= 0) {
       damagePlayer(t, e.d);
