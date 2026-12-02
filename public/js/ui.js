@@ -346,6 +346,13 @@ window.UI = (function () {
       "</div>" +
       '<div class="row">' +
         '<button type="button" class="main" id="btnCreate">Créer une salle</button>' +
+        '<select id="offlineDiffSel" style="width:auto">' +
+          '<option value="easy">Facile</option>' +
+          '<option value="medium" selected>Moyen</option>' +
+        "</select>" +
+        '<button type="button" id="btnOfflineSolo">Solo Hors Ligne</button>' +
+      "</div>" +
+      '<div class="row">' +
         '<input id="joinCode" maxlength="4" placeholder="CODE" style="width:86px;text-transform:uppercase;text-align:center" value="' + esc(App.urlRoom) + '">' +
         '<button type="button" id="btnJoin">Rejoindre</button>' +
       "</div>" +
@@ -394,6 +401,10 @@ window.UI = (function () {
     }
 
     document.getElementById("btnCreate").onclick = function () { App.connectAndEnter("create"); };
+    document.getElementById("btnOfflineSolo").onclick = function () {
+      var diff = document.getElementById("offlineDiffSel").value || "medium";
+      App.startOfflineSolo(diff);
+    };
     document.getElementById("btnJoin").onclick = function () {
       var c = document.getElementById("joinCode").value.trim().toUpperCase();
       if (c.length === 4) App.connectAndEnter("join", c);
@@ -539,7 +550,7 @@ window.UI = (function () {
 
     var curTheme = themes[d.th || 0] || { name: "Arène de Braises", accent: "#e5a93c" };
     var curDiff = diffs[d.diff || "medium"] || { name: "Medium", col: "#e5a93c" };
-    var curRk = ranks[d.myRank || 0] || { name: "Non classé" };
+    var curRk = App.isOffline ? { name: "Hors ligne" } : (ranks[d.myRank || 0] || { name: "Non classé" });
     var invData = extractInventory(d);
 
     var sqSig = d.p.map(function (p) {
@@ -756,7 +767,7 @@ window.UI = (function () {
     var meStat = (d.stats || [])[d.me] || {};
 
     var eloBanner = "";
-    if (d.diff === "ranked") {
+    if (!App.isOffline && d.diff === "ranked") {
       var delta = meStat.eloDelta || 0;
       var sign = delta >= 0 ? "+" : "";
       eloBanner = '<div class="promo-box' + (delta < 0 ? " miss" : "") + '">' +
@@ -1230,15 +1241,15 @@ window.UI = (function () {
           "</tr>";
         }).join("") +
       "</tbody></table></div>";
-      } else if (active === "lore") {
-        body =
-          '<div class="e-card" style="margin-bottom:8px"><b>La Chute de la Forteresse</b><span>Dressé sur une ligne de faille, le château abritait une rosace rituelle gravée à même la pierre. En ouvrant un portail d’invocation, les Nécromanciens de la cour ont brisé le cercle de confinement : une marée d’aberrations a englouti les remparts en une seule nuit.</span></div>' +
-          '<div class="e-card" style="margin-bottom:8px"><b>Le Lien d’Escouade &amp; les Gemmes d’Éther</b><span>Les reconquérants scellent un lien d’âme qui renforce leurs armes lorsqu’ils tiennent la ligne côte à côte. Chaque monstre banni libère une gemme d’éther permettant d’éveiller des Combos et Super-Combos.</span></div>' +
-          '<div class="hud-title"><span>Les Cinq Ailes du Château</span></div>' +
-          '<div class="ency-grid">' + (e.themes || []).map(function (th, idx) {
-            return '<div class="e-card" style="border-color:' + th.accent + '"><b style="color:' + th.accent + '">' + esc(th.wing || th.name) + " (Vagues " + (idx * 10 + 1) + "–" + ((idx + 1) * 10) + ")</b><span>" + esc(th.lore || "") + "</span><em>Gardien : " + esc(th.boss || "") + "</em></div>";
-          }).join("") + "</div>";
-        } else {
+    } else if (active === "lore") {
+      body =
+        '<div class="e-card" style="margin-bottom:8px"><b>La Chute de la Forteresse</b><span>Dressé sur une ligne de faille, le château abritait une rosace rituelle gravée à même la pierre. En ouvrant un portail d’invocation, les Nécromanciens de la cour ont brisé le cercle de confinement : une marée d’aberrations a englouti les remparts en une seule nuit.</span></div>' +
+        '<div class="e-card" style="margin-bottom:8px"><b>Le Lien d’Escouade &amp; les Gemmes d’Éther</b><span>Les reconquérants scellent un lien d’âme qui renforce leurs armes lorsqu’ils tiennent la ligne côte à côte. Chaque monstre banni libère une gemme d’éther permettant d’éveiller des Combos et Super-Combos.</span></div>' +
+        '<div class="hud-title"><span>Les Cinq Ailes du Château</span></div>' +
+        '<div class="ency-grid">' + (e.themes || []).map(function (th, idx) {
+          return '<div class="e-card" style="border-color:' + th.accent + '"><b style="color:' + th.accent + '">' + esc(th.wing || th.name) + " (Vagues " + (idx * 10 + 1) + "–" + ((idx + 1) * 10) + ")</b><span>" + esc(th.lore || "") + "</span><em>Gardien : " + esc(th.boss || "") + "</em></div>";
+        }).join("") + "</div>";
+    } else {
       var diffsObj = e.difficulties || {};
       var diffCards = Object.keys(diffsObj).map(function (dk) {
         var df = diffsObj[dk];

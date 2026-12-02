@@ -16,6 +16,7 @@
   var App = window.App = {
     ws: null,
     S: null,
+    isOffline: false,
     vis: [],
     visE: {},
     visOa: 0,
@@ -42,6 +43,10 @@
       return (App.S && App.S.names && App.S.names[i]) ? App.S.names[i] : ("J" + (i + 1));
     },
     send: function (obj) {
+      if (App.isOffline && window.OfflineSolo) {
+        OfflineSolo.handleMessage(obj);
+        return;
+      }
       if (App.ws && App.ws.readyState === 1) App.ws.send(JSON.stringify(obj));
     },
     setSkin: function (sk) {
@@ -153,6 +158,10 @@
       UI.showHome(App);
     },
     openWs: function (onOpenFn) {
+      if (App.isOffline && window.OfflineSolo) {
+        OfflineSolo.stop();
+        App.isOffline = false;
+      }
       if (App.ws) { try { App.ws.close(); } catch (e) {} }
       App.chatLog = [];
       App.vis = [];
@@ -208,7 +217,35 @@
         App.send({ t: "rejoin", c: code, rjKey: rjKey, token: App.token });
       });
     },
+    startOfflineSolo: function (diff) {
+      if (!window.OfflineSolo) {
+        UI.showHome(App, "Module hors ligne indisponible.");
+        return;
+      }
+      if (App.ws) { try { App.ws.close(); } catch (e) {} App.ws = null; }
+      App.isOffline = true;
+      App.chatLog = [{ sys: true, text: "Mode Solo Hors Ligne actif (aucune connexion serveur)." }];
+      App.vis = [];
+      App.visE = {};
+      var nick = (App.user && App.user.username) || App.guestNick || "Survivant";
+      OfflineSolo.start({ diff: diff || "medium", name: nick, skin: App.selectedSkin }, function (d) {
+        if (d.t === "chat") {
+          App.chatLog.push(d);
+          if (App.chatLog.length > 40) App.chatLog.shift();
+          UI.renderChat(App);
+          return;
+        }
+        onSnapshot(d);
+      }).catch(function () {
+        App.isOffline = false;
+        UI.showHome(App, "Impossible de démarrer le mode hors ligne.");
+      });
+    },
     leaveRoom: function () {
+      if (App.isOffline && window.OfflineSolo) {
+        OfflineSolo.stop();
+        App.isOffline = false;
+      }
       if (App.ws) { var old = App.ws; App.ws = null; try { old.close(); } catch (e) {} }
       App.S = null; App.vis = []; App.visE = {}; App.tabHeld = false; App.activeGame = null;
       try {
@@ -247,12 +284,12 @@
     if (Math.abs(targetOa - App.visOa) > 0.45) App.visOa = targetOa;
 
     if (d.lb) App.lb = d.lb;
-    if (d.code && App.urlRoom !== d.code) {
+    if (!App.isOffline && d.code && App.urlRoom !== d.code) {
       App.urlRoom = d.code;
       history.replaceState(null, "", "?room=" + d.code);
     }
 
-    if (d.st === "play" && d.code && d.rjKey) {
+    if (!App.isOffline && d.st === "play" && d.code && d.rjKey) {
       App.activeGame = { code: d.code, rjKey: d.rjKey, wave: d.wv };
       try {
         localStorage.setItem("sq-rj-code", d.code);
@@ -379,8 +416,8 @@
       UI.toast(d.wv === 50 ? "VAGUE FINALE 50 !" : ("Vague " + d.wv), d.wv % 5 === 0 ? "#d94e4e" : "#e5a93c");
       if (window.desktopAPI) {
         window.desktopAPI.updatePresence(
-          "En combat — Vague " + d.wv + " / 50",
-          "Escouade de " + d.p.length + " joueur" + (d.p.length > 1 ? "s" : "")
+          (App.isOffline ? "Solo Hors Ligne" : "En combat") + " — Vague " + d.wv + " / 50",
+          App.isOffline ? "Partie locale" : ("Escouade de " + d.p.length + " joueur" + (d.p.length > 1 ? "s" : ""))
         );
       }
     }
@@ -528,6 +565,9 @@
       }
     }
 
+    var mag = Math.hypot(dx, dy);
+    if (mag > 1) { dx /= mag; dy /= mag; }
+
     var k = dx.toFixed(2) + "," + dy.toFixed(2);
     if (k !== lastIn || ++idle > 10) { lastIn = k; idle = 0; App.send({ t: "in", x: dx, y: dy }); }
   }, 33);
@@ -587,13 +627,16 @@
 
   var meUrl = API_BASE + "/api/auth/me?code=" + encodeURIComponent(savedRjCode) + "&rj=" + encodeURIComponent(savedRjKey);
   Promise.all([
-    fetch(API_BASE + "/api/data").then(function (r) { return r.json(); }),
-    fetch(meUrl, App.token ? { headers: { Authorization: "Bearer " + App.token } } : {}).then(function (r) { return r.ok ? r.json() : null; })
+    fetch(API_BASE + "/api/data").then(function (r) { return r.json(); }).catch(function () { return null; }),
+    fetch(meUrl, App.token ? { headers: { Authorization: "Bearer " + App.token } } : {}).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+    window.OfflineSolo ? OfflineSolo.ensureLoaded().catch(function () {}) : Promise.resolve()
   ]).then(function (res) {
     if (res[0]) {
       App.lb = res[0].leaderboard || App.lb;
       App.patchNotes = res[0].patchNotes || [];
       App.ency = res[0].encyclopedia || {};
+    } else if (window.OfflineSolo) {
+      App.ency = OfflineSolo.getFallbackEncyclopedia();
     }
     if (res[1]) {
       if (res[1].user) {

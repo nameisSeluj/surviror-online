@@ -172,6 +172,7 @@ async function initDatabase() {
 
     const fRes = await pgPool.query("SELECT user_id, friend_id FROM friendships");
     db.friendships = fRes.rows.map(r => ({ userId: r.user_id, friendId: r.friend_id }));
+
     const frRes = await pgPool.query("SELECT from_id, to_id, created_at FROM friend_requests");
     db.friendRequests = frRes.rows.map(r => ({
       fromId: r.from_id,
@@ -707,7 +708,6 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // Route POST /api/friends/accept
   if (urlPath === "/api/friends/accept" && req.method === "POST") {
     const user = getUserFromReq(req);
     if (!user) return sendJson(res, 401, { error: "Connexion requise." });
@@ -725,7 +725,6 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // Route POST /api/friends/decline (sert aussi pour annuler une demande envoyée)
   if (urlPath === "/api/friends/decline" && req.method === "POST") {
     const user = getUserFromReq(req);
     if (!user) return sendJson(res, 401, { error: "Connexion requise." });
@@ -757,6 +756,24 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // Exposition lecture seule des modules du moteur pour le mode Solo Hors Ligne
+  if (urlPath.startsWith("/game/") && req.method === "GET") {
+    const allowed = ["/game/constants.js", "/game/upgrades.js", "/game/engine.js"];
+    if (!allowed.includes(urlPath)) {
+      res.writeHead(403);
+      return res.end("Forbidden");
+    }
+    const gPath = path.join(__dirname, urlPath);
+    return fs.readFile(gPath, (err, content) => {
+      if (err) {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end("Introuvable");
+      }
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
+      res.end(content);
+    });
+  }
+
   // Fichiers statiques dans public/
   const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
   let filePath = path.normalize(path.join(PUBLIC_DIR, relPath));
@@ -776,6 +793,38 @@ const server = http.createServer(async (req, res) => {
     res.end(content);
   });
 });
+
+// --- Module Anti-Cheat ---
+const AC_LIMITS = {
+  maxMsgPerSec: 65,       // 30Hz input + marges burst (dash, pick, chat)
+  maxChatPer10s: 5,       // Anti-spam chat
+  minDashIntervalMs: 300, // Bloque le flood de paquets dash
+  minPickIntervalMs: 120  // Bloque les doubles picks / race conditions
+};
+
+function createAntiCheatState() {
+  return {
+    winStart: Date.now(),
+    msgCount: 0,
+    chatTimes: [],
+    lastDashAt: 0,
+    lastPickAt: 0,
+    strikes: 0
+  };
+}
+
+function flagCheat(ws, ac, reason, kickNow = false) {
+  ac.strikes += 1;
+  if (kickNow || ac.strikes >= 5) {
+    console.warn(`[ANTI-CHEAT] Expulsion (${reason})`);
+    try {
+      ws.send(JSON.stringify({ t: "err", m: "Activité suspecte détectée (Anti-Cheat)." }));
+      ws.close(1008, "Anti-Cheat");
+    } catch (e) {}
+    return true;
+  }
+  return false;
+}
 
 // --- Gestion WebSocket (Salles, Chat, Reconnexion, Combat) ---
 function makeCode() {
@@ -800,7 +849,6 @@ function broadcastChat(room, payload) {
 function computeRankedEloDelta(curElo, isWin, wave, runTime) {
   if (curElo <= 0) {
     if (isWin) {
-      // Garantit au moins 1 020 Elo (rang Argent + entrée au classement) même en 40 min
       return 1020 + Math.max(0, Math.round((2280 - runTime) * 0.25));
     }
     if (wave >= 12) {
@@ -809,7 +857,6 @@ function computeRankedEloDelta(curElo, isWin, wave, runTime) {
     return 0;
   }
   if (isWin) {
-    // Référence à 35 min (2 100 s) et gain minimum garanti de +35 Elo
     return Math.max(35, Math.round(55 + (2100 - runTime) * 0.10 - (curElo - 1000) * 0.02));
   }
   return Math.min(-6, Math.round((wave - 36) * 1.6 - (curElo - 800) * 0.025));
@@ -883,6 +930,7 @@ async function recordMatchResult(r, isWin) {
 
 const wss = new WebSocketServer({
   server,
+  maxPayload: 2048,
   perMessageDeflate: {
     zlibDeflateOptions: { level: 1 },
     threshold: 512
@@ -893,10 +941,27 @@ wss.on("connection", ws => {
   if (ws._socket && ws._socket.setNoDelay) ws._socket.setNoDelay(true);
   let curRoom = null;
   let curPlayer = null;
+  const ac = createAntiCheatState();
 
   ws.on("message", async raw => {
+    const now = Date.now();
+    if (now - ac.winStart >= 1000) {
+      ac.winStart = now;
+      ac.msgCount = 0;
+    }
+    if (++ac.msgCount > AC_LIMITS.maxMsgPerSec) {
+      if (flagCheat(ws, ac, "Packet flood")) return;
+      return;
+    }
+
+    if (typeof raw !== "string" && Buffer.byteLength(raw) > 2048) {
+      flagCheat(ws, ac, "Oversized payload", true);
+      return;
+    }
+
     let msg;
     try { msg = JSON.parse(raw); } catch (e) { return; }
+    if (!msg || typeof msg !== "object" || typeof msg.t !== "string") return;
 
     if (msg.t === "rejoin") {
       if (curRoom) return;
@@ -942,8 +1007,8 @@ wss.on("connection", ws => {
       if (curRoom) return;
       const user = getUserFromToken(msg.token);
       const nick = user
-      ? user.username
-      : (String(msg.n || "").trim().slice(0, 24) || "Survivant");
+        ? user.username
+        : (String(msg.n || "").trim().slice(0, 24) || "Survivant");
       const preferredSkin = user ? user.skin : msg.sk;
       const elo = user ? (user.elo || 0) : 0;
       const rank = getRankFromElo(elo);
@@ -986,7 +1051,11 @@ wss.on("connection", ws => {
     if (!curRoom || !curPlayer) return;
 
     if (msg.t === "chat") {
-      const txt = String(msg.m || "").trim().slice(0, 140);
+      ac.chatTimes = ac.chatTimes.filter(ts => now - ts < 10000);
+      if (ac.chatTimes.length >= AC_LIMITS.maxChatPer10s) return;
+      ac.chatTimes.push(now);
+
+      const txt = String(msg.m || "").replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 140);
       if (!txt) return;
       broadcastChat(curRoom, {
         sys: false,
@@ -1025,9 +1094,26 @@ wss.on("connection", ws => {
       curRoom.pausedBy = curRoom.paused ? curPlayer.i : -1;
       buildSnapshot(curRoom, getAllLeaderboards());
     } else if (msg.t === "in" && curRoom.st === "play") {
-      curPlayer.dx = Math.max(-1, Math.min(1, Number(msg.x) || 0));
-      curPlayer.dy = Math.max(-1, Math.min(1, Number(msg.y) || 0));
+      let ix = Number(msg.x);
+      let iy = Number(msg.y);
+      if (!Number.isFinite(ix) || !Number.isFinite(iy)) {
+        flagCheat(ws, ac, "Invalid NaN/Infinity input", true);
+        return;
+      }
+      const mag = Math.hypot(ix, iy);
+      if (mag > 1.05) {
+        if (mag > 5) {
+          flagCheat(ws, ac, `Speedhack vector (${mag.toFixed(2)})`, true);
+          return;
+        }
+        ix /= mag;
+        iy /= mag;
+      }
+      curPlayer.dx = ix;
+      curPlayer.dy = iy;
     } else if (msg.t === "dash" && curRoom.st === "play" && !curRoom.paused) {
+      if (now - ac.lastDashAt < AC_LIMITS.minDashIntervalMs) return;
+      ac.lastDashAt = now;
       if (curPlayer.dc <= 0 && !curPlayer.down) {
         curPlayer.dsh = 0.16;
         curPlayer.dc = 1.6 * curPlayer.S.dashCd;
@@ -1035,11 +1121,20 @@ wss.on("connection", ws => {
         curRoom.ev.push([Math.round(curPlayer.x), Math.round(curPlayer.y), 13, curPlayer.i]);
       }
     } else if (msg.t === "reroll" && curRoom.st === "play" && curPlayer.ch) {
+      if (now - ac.lastPickAt < AC_LIMITS.minPickIntervalMs) return;
+      ac.lastPickAt = now;
       if (rerollUpgrades(curPlayer, curRoom.lvl)) {
         buildSnapshot(curRoom, getAllLeaderboards());
       }
     } else if (msg.t === "pick" && curRoom.st === "play" && curPlayer.ch) {
-      const slot = parseInt(msg.k, 10);
+      if (now - ac.lastPickAt < AC_LIMITS.minPickIntervalMs) return;
+      ac.lastPickAt = now;
+
+      const slot = Number(msg.k);
+      if (!Number.isInteger(slot) || slot < 0 || slot >= curPlayer.ch.length) {
+        flagCheat(ws, ac, "Invalid upgrade slot");
+        return;
+      }
       const choice = curPlayer.ch[slot];
       if (!choice) return;
       applyUpgrade(curRoom, curPlayer, choice);
@@ -1113,6 +1208,6 @@ process.on("unhandledRejection", err => console.error("Promesse rejetée :", err
 
 initDatabase().then(() => {
   server.listen(PORT, "0.0.0.0", () => {
-    console.log(`Survivor Squad v1.7 actif sur le port ${PORT}`);
+    console.log(`Castle Unbound v1.9.0 actif sur le port ${PORT}`);
   });
 });
