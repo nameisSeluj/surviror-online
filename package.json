@@ -1,6 +1,8 @@
 {
   "name": "castle-unbound",
   "version": "1.9.0",
+  "description": "Castle Unbound survivor game",
+  "author": "Survivor Squad",
   "main": "electron-main.js",
   "scripts": {
     "start": "node server.js",
@@ -35,13 +37,11 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },
-    "publish": [
-      {
-        "provider": "nameisSeluj",
-        "owner": "Seluj",
-        "repo": "surviror-online"
-      }
-    ]
+    "publish": {
+      "provider": "github",
+      "owner": "nameisSeluj",
+      "repo": "survirorsquad"
+    }
   },
   "dependencies": {
     "discord-rpc": "^4.0.1",
