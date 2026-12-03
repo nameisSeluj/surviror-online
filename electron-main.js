@@ -1,24 +1,72 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const path = require("path");
 const DiscordRPC = require("discord-rpc");
+const { autoUpdater } = require("electron-updater");
 
-// Définit le port local avant de charger server.js
+// Définit le port et l'interface locale uniquement (127.0.0.1) avant de charger server.js
 const LOCAL_PORT = 41739;
 process.env.PORT = String(LOCAL_PORT);
+process.env.HOST = "127.0.0.1";
 
-// Démarre ton serveur existant (Express + Socket.IO)
+// Démarre le serveur local
 require("./server.js");
 
 let mainWindow;
 
+function setupAutoUpdater() {
+  if (!app.isPackaged) {
+    return;
+  }
+
+  // Télécharge automatiquement dès qu'une nouvelle version est détectée
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on("update-available", (info) => {
+    console.log(`[Updater] Mise à jour disponible : v${info.version}`);
+  });
+
+  autoUpdater.on("download-progress", (progress) => {
+    console.log(`[Updater] Téléchargement : ${Math.round(progress.percent)}%`);
+  });
+
+  autoUpdater.on("update-downloaded", async (info) => {
+    console.log(`[Updater] Mise à jour v${info.version} prête à être installée.`);
+
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return;
+    }
+
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: "info",
+      title: "Mise à jour disponible",
+      message: `La version ${info.version} de Castle Unbound est prête.`,
+      detail: "Redémarrer maintenant pour appliquer la mise à jour ?",
+      buttons: ["Redémarrer maintenant", "Plus tard"],
+      defaultId: 0,
+      cancelId: 1
+    });
+
+    if (response === 0) {
+      autoUpdater.quitAndInstall();
+    }
+  });
+
+  autoUpdater.on("error", (err) => {
+    console.error("[Updater] Erreur :", err == null ? "inconnue" : err.message);
+  });
+
+  autoUpdater.checkForUpdates().catch(() => {});
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
-  width: 1280,
-  height: 720,
-  title: "Castle Unbound",
-  icon: path.join(__dirname, "public", "icon.png"),
-  backgroundColor: "#161310",
-  autoHideMenuBar: true,
+    width: 1280,
+    height: 720,
+    title: "Castle Unbound",
+    icon: path.join(__dirname, "public", "icon.png"),
+    backgroundColor: "#161310",
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -42,7 +90,10 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  createWindow();
+  setupAutoUpdater();
+});
 
 app.on("window-all-closed", () => {
   app.quit();

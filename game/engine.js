@@ -1,675 +1,1020 @@
-const crypto = require("crypto");
 const {
-  W, H, WALL_PAD, DT, MAX_WAVE, PICK_TIMEOUT, RECONNECT_GRACE,
-  DIFFICULTIES, RANKS, CLASSES, UPGRADES, BOSSES_INFO, MAP_THEMES, MAP_OBSTACLES
+  DT, W, H, WALL_PAD, MAX_WAVE, PICK_TIMEOUT, RECONNECT_GRACE,
+  DIFFICULTIES, MAP_OBSTACLES, CLASSES, BOSSES_INFO
 } = require("./constants");
 const { offerUpgrades, applyUpgrade } = require("./upgrades");
 const {
-  dist2, distToSegment2, spawnBoss, spawnEnemy, explodeKamikaze, hitEnemy, triggerNova, updateEnemies
+  dist2,
+  distToSegment2,
+  spawnBoss,
+  spawnEnemy,
+  explodeKamikaze,
+  hitEnemy,
+  triggerNova,
+  updateEnemies
 } = require("./entities");
 
 const TAU = Math.PI * 2;
-const SPAWNS = [[-56, -34], [56, -34], [-56, 34], [56, 34], [0, -48], [0, 48]];
+const rnd = (a, b) => a + Math.random() * (b - a);
 
-const nextNeed = (lvl, nPl = 1) => Math.round((7 + lvl * 4.2 + Math.floor(lvl * lvl * 0.38)) * (1 + (Math.max(1, nPl) - 1) * 0.18));
-const cleanSkin = raw => Math.max(0, Math.min(CLASSES.length - 1, parseInt(raw, 10) || 0));
-const cleanRank = raw => Math.max(0, Math.min(RANKS.length - 1, parseInt(raw, 10) || 0));
-
-function resolveCircleObstacle(ent, rad, obs) {
-  if (obs.shape === "circle") {
-    const dx = ent.x - obs.x;
-    const dy = ent.y - obs.y;
-    const minDist = rad + obs.r;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < minDist * minDist) {
-      const d = Math.sqrt(d2) || 0.001;
-      const push = minDist - d;
-      ent.x += (dx / d) * push;
-      ent.y += (dy / d) * push;
-      return true;
+function generateSecureRejoinKey() {
+  try {
+    const nodeCrypto = require("crypto");
+    if (nodeCrypto && typeof nodeCrypto.randomBytes === "function") {
+      return nodeCrypto.randomBytes(16).toString("hex");
     }
-    return false;
+  } catch (e) {}
+  if (typeof globalThis !== "undefined" && globalThis.crypto && typeof globalThis.crypto.getRandomValues === "function") {
+    const arr = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(arr);
+    return Array.from(arr, b => b.toString(16).padStart(2, "0")).join("");
   }
-
-  const closestX = Math.max(obs.x, Math.min(ent.x, obs.x + obs.w));
-  const closestY = Math.max(obs.y, Math.min(ent.y, obs.y + obs.h));
-  const dx = ent.x - closestX;
-  const dy = ent.y - closestY;
-  const d2 = dx * dx + dy * dy;
-  if (d2 < rad * rad) {
-    if (d2 > 0.0001) {
-      const d = Math.sqrt(d2);
-      const push = rad - d;
-      ent.x += (dx / d) * push;
-      ent.y += (dy / d) * push;
-    } else {
-      const left = ent.x - obs.x;
-      const right = (obs.x + obs.w) - ent.x;
-      const top = ent.y - obs.y;
-      const bottom = (obs.y + obs.h) - ent.y;
-      const m = Math.min(left, right, top, bottom);
-      if (m === left) ent.x = obs.x - rad;
-      else if (m === right) ent.x = obs.x + obs.w + rad;
-      else if (m === top) ent.y = obs.y - rad;
-      else ent.y = obs.y + obs.h + rad;
-    }
-    return true;
-  }
-  return false;
+  return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 }
 
-function resolveEntityArena(ent, rad) {
-  for (let i = 0; i < MAP_OBSTACLES.length; i++) {
-    resolveCircleObstacle(ent, rad, MAP_OBSTACLES[i]);
+// --- Grille spatiale (Spatial Hashing) ---
+class SpatialHash {
+  constructor(cellSize = 96) {
+    this.cs = cellSize;
+    this.cells = new Map();
   }
-  ent.x = Math.max(WALL_PAD + rad, Math.min(W - WALL_PAD - rad, ent.x));
-  ent.y = Math.max(WALL_PAD + rad, Math.min(H - WALL_PAD - rad, ent.y));
+  clear() {
+    this.cells.clear();
+  }
+  insert(obj) {
+    const cx = Math.floor(obj.x / this.cs);
+    const cy = Math.floor(obj.y / this.cs);
+    const key = (cx << 16) ^ cy;
+    let bucket = this.cells.get(key);
+    if (!bucket) {
+      bucket = [];
+      this.cells.set(key, bucket);
+    }
+    bucket.push(obj);
+  }
+  query(x, y, rad) {
+    const minX = Math.floor((x - rad) / this.cs);
+    const maxX = Math.floor((x + rad) / this.cs);
+    const minY = Math.floor((y - rad) / this.cs);
+    const maxY = Math.floor((y + rad) / this.cs);
+    const out = [];
+    for (let cx = minX; cx <= maxX; cx++) {
+      for (let cy = minY; cy <= maxY; cy++) {
+        const bucket = this.cells.get((cx << 16) ^ cy);
+        if (bucket) {
+          for (let i = 0; i < bucket.length; i++) out.push(bucket[i]);
+        }
+      }
+    }
+    return out;
+  }
 }
 
-function bounceOrStopProjectile(b, prevX, prevY) {
-  if (b.x < WALL_PAD || b.x > W - WALL_PAD || b.y < WALL_PAD || b.y > H - WALL_PAD) {
-    if (b.bn > 0) {
-      b.bn--;
-      if (b.x < WALL_PAD || b.x > W - WALL_PAD) b.vx = -b.vx;
-      if (b.y < WALL_PAD || b.y > H - WALL_PAD) b.vy = -b.vy;
-      b.x = Math.max(WALL_PAD + 1, Math.min(W - WALL_PAD - 1, b.x));
-      b.y = Math.max(WALL_PAD + 1, Math.min(H - WALL_PAD - 1, b.y));
-    } else {
-      b.l = 0;
-    }
-    return;
+// --- Collisions murs, piliers et braseros ---
+function resolveCircleArena(ent, rad, clampEdges = true) {
+  if (clampEdges) {
+    if (ent.x < WALL_PAD + rad) ent.x = WALL_PAD + rad;
+    else if (ent.x > W - WALL_PAD - rad) ent.x = W - WALL_PAD - rad;
+    if (ent.y < WALL_PAD + rad) ent.y = WALL_PAD + rad;
+    else if (ent.y > H - WALL_PAD - rad) ent.y = H - WALL_PAD - rad;
   }
 
   for (let i = 0; i < MAP_OBSTACLES.length; i++) {
     const obs = MAP_OBSTACLES[i];
     if (obs.shape === "circle") {
-      const dx = b.x - obs.x;
-      const dy = b.y - obs.y;
-      const rad = obs.r + 3;
-      if (dx * dx + dy * dy < rad * rad) {
-        if (b.bn > 0) {
-          b.bn--;
-          const d = Math.sqrt(dx * dx + dy * dy) || 1;
-          const nx = dx / d, ny = dy / d;
-          const dot = b.vx * nx + b.vy * ny;
-          b.vx -= 2 * dot * nx;
-          b.vy -= 2 * dot * ny;
-          b.x = obs.x + nx * (rad + 2);
-          b.y = obs.y + ny * (rad + 2);
+      const dx = ent.x - obs.x;
+      const dy = ent.y - obs.y;
+      const minD = rad + obs.r;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < minD * minD) {
+        const d = Math.sqrt(d2) || 0.001;
+        const push = minD - d;
+        ent.x += (dx / d) * push;
+        ent.y += (dy / d) * push;
+      }
+    } else {
+      const cx = Math.max(obs.x, Math.min(ent.x, obs.x + obs.w));
+      const cy = Math.max(obs.y, Math.min(ent.y, obs.y + obs.h));
+      const dx = ent.x - cx;
+      const dy = ent.y - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < rad * rad) {
+        if (d2 > 0.0001) {
+          const d = Math.sqrt(d2);
+          const push = rad - d;
+          ent.x += (dx / d) * push;
+          ent.y += (dy / d) * push;
         } else {
-          b.l = 0;
+          const left = Math.abs(ent.x - obs.x);
+          const right = Math.abs(obs.x + obs.w - ent.x);
+          const top = Math.abs(ent.y - obs.y);
+          const bottom = Math.abs(obs.y + obs.h - ent.y);
+          const m = Math.min(left, right, top, bottom);
+          if (m === left) ent.x = obs.x - rad;
+          else if (m === right) ent.x = obs.x + obs.w + rad;
+          else if (m === top) ent.y = obs.y - rad;
+          else ent.y = obs.y + obs.h + rad;
         }
-        return;
       }
-    } else if (b.x >= obs.x - 3 && b.x <= obs.x + obs.w + 3 && b.y >= obs.y - 3 && b.y <= obs.y + obs.h + 3) {
-      if (b.bn > 0) {
-        b.bn--;
-        if (prevX < obs.x - 3 || prevX > obs.x + obs.w + 3) b.vx = -b.vx;
-        else b.vy = -b.vy;
-        b.x = prevX;
-        b.y = prevY;
-      } else {
-        b.l = 0;
-      }
-      return;
     }
   }
 }
 
-function isSkinTaken(r, sk, ignorePlayer) {
-  return r.pl.some(p => p !== ignorePlayer && p.skin === sk);
+function hitObstacleSegment(x, y, rad = 3) {
+  for (let i = 0; i < MAP_OBSTACLES.length; i++) {
+    const obs = MAP_OBSTACLES[i];
+    if (obs.shape === "circle") {
+      const dx = x - obs.x;
+      const dy = y - obs.y;
+      const minD = rad + obs.r;
+      if (dx * dx + dy * dy <= minD * minD) {
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        return { nx: dx / d, ny: dy / d };
+      }
+    } else {
+      const cx = Math.max(obs.x, Math.min(x, obs.x + obs.w));
+      const cy = Math.max(obs.y, Math.min(y, obs.y + obs.h));
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy <= rad * rad) {
+        if (Math.abs(dx) > Math.abs(dy)) return { nx: dx >= 0 ? 1 : -1, ny: 0 };
+        return { nx: 0, ny: dy >= 0 ? 1 : -1 };
+      }
+    }
+  }
+  return null;
 }
 
-function findFreeSkin(r, preferred, ignorePlayer) {
-  const pref = cleanSkin(preferred);
-  if (!isSkinTaken(r, pref, ignorePlayer)) return pref;
+// --- Gestion des joueurs & salles ---
+function makeBaseStats(skin) {
+  const s = {
+    hp: 100,
+    maxHp: 100,
+    dmg: 1.0,
+    rate: 2.0,
+    multi: 1,
+    pierce: 0,
+    bounce: 0,
+    speed: 175,
+    lifesteal: 0,
+    orb: 0,
+    orbRad: 62,
+    orbSize: 1.0,
+    orbSpd: 1.0,
+    orbDmgMult: 1.0,
+    armor: 0,
+    crit: 0.05,
+    critMult: 2.2,
+    nova: 0,
+    novaEvery: 5,
+    projSpd: 440,
+    frostR: 0,
+    frostSlow: 0,
+    frostDmg: 0,
+    regen: 0,
+    corpseExp: 0,
+    drone: 0,
+    magnet: 85,
+    xpMult: 1.0,
+    dashCd: 1.0,
+    revivePower: 1.0
+  };
+  const cl = CLASSES[skin] || CLASSES[0];
+  if (cl && typeof cl.apply === "function") cl.apply(s);
+  return s;
+}
+
+function isSkinTaken(room, skin, excludePlayer) {
+  if (!room || !Array.isArray(room.pl)) return false;
+  return room.pl.some(p => p !== excludePlayer && p.skin === skin);
+}
+
+function findFreeSkin(room, preferredSkin) {
+  const pref = Math.max(0, Math.min(CLASSES.length - 1, parseInt(preferredSkin, 10) || 0));
+  if (!isSkinTaken(room, pref, null)) return pref;
   for (let i = 0; i < CLASSES.length; i++) {
-    if (!isSkinTaken(r, i, ignorePlayer)) return i;
+    if (!isSkinTaken(room, i, null)) return i;
   }
   return pref;
 }
 
-function buildPlayerStats(skinIdx) {
-  const s = {
-    hp: 100, maxHp: 100,
-    dmg: 1, rate: 1, multi: 1, pierce: 0, speed: 1, magnet: 85, regen: 0,
-    orb: 0, orbSpd: 1, orbRad: 62, orbSize: 1.0, orbDmgMult: 1.0,
-    crit: 0, critMult: 2.2,
-    nova: 0, novaEvery: 5,
-    bounce: 0,
-    frostR: 0, frostSlow: 0, frostDmg: 0,
-    xpMult: 1, armor: 0, dashCd: 1, revivePower: 0,
-    drone: 0, lifesteal: 0, corpseExp: 0, projSpd: 1
-  };
-  CLASSES[cleanSkin(skinIdx)].apply(s);
-  return s;
-}
-
-function createPlayer(ws, i, profile) {
-  const sp = SPAWNS[i % SPAWNS.length];
-  const sk = cleanSkin(profile.skin);
-  const rk = cleanRank(profile.rank);
-  const s = buildPlayerStats(sk);
+function createPlayer(ws, idx, info = {}) {
+  const skin = Math.max(0, Math.min(CLASSES.length - 1, parseInt(info.skin, 10) || 0));
+  const rjKey = generateSecureRejoinKey();
   return {
-    ws, i,
-    userId: profile.userId || null,
-    rejoinKey: profile.rejoinKey || crypto.randomBytes(12).toString("hex"),
+    ws,
+    i: idx,
+    userId: info.userId || null,
+    name: String(info.name || ("Survivant " + (idx + 1))).slice(0, 24),
+    skin,
+    rank: info.rank || 0,
+    elo: info.elo || 0,
+    eloDelta: 0,
+    rejoinKey: rjKey,
     disconnected: false,
     disconnectTime: 0,
-    name: profile.name || `J${i + 1}`,
-    skin: sk,
-    rank: rk,
-    elo: profile.elo || 0,
-    eloDelta: 0,
-    x: W / 2 + sp[0], y: H / 2 + sp[1], r: 11,
-    down: 0, rev: 0, revBy: 0, invT: 0,
-    dx: 0, dy: 0, cd: 0, droneCd: 0.6, dc: 0, dsh: 0,
-    pend: 0, ch: null, pickTimer: 0, rerolls: 2,
-    sc: 0, frostPulses: 0, linked: 0, lsBank: 10,
-    inv: Array(UPGRADES.length).fill(0),
+
+    x: W / 2,
+    y: H / 2,
+    r: 11,
+    dx: 0,
+    dy: 0,
+    down: false,
+    rev: 0,
+    revBy: 0,
+    invT: 0,
+    dsh: 0,
+    dc: 0,
+    scd: 0,
+    shots: 0,
+    sc: 0,
+    droneCd: 0,
+    frostTick: 0,
+    lsBank: 0,
+
+    pend: 0,
+    ch: null,
+    pickTimer: 0,
+    rerolls: 2,
+    inv: {},
     combos: {},
     superCombos: {},
     st: { kills: 0, dmg: 0, taken: 0, revives: 0, gems: 0 },
-    S: s
+    S: makeBaseStats(skin)
   };
 }
 
-function resetRoom(r) {
-  Object.assign(r, {
-    E: [], B: [], G: [], X: [], ev: [], links: [], fullLink: 0,
-    t: 0, eid: 0, frostT: 0, kills: 0, xp: 0, lvl: 1,
-    need: nextNeed(1, r.pl.length),
-    wave: 0, toSpawn: 0, spawnCd: 0, waveDelay: 0.8,
-    paused: false, pausedBy: -1, recorded: false
-  });
-  r.pl = r.pl.filter(p => !p.disconnected);
-  r.pl.forEach((p, i) => {
-    Object.assign(p, createPlayer(p.ws, i, {
-      userId: p.userId,
-      rejoinKey: p.rejoinKey,
-      name: p.name,
-      skin: p.skin,
-      rank: p.rank,
-      elo: p.elo
-    }));
-  });
-}
+function resetRoom(room) {
+  room.E = [];
+  room.B = [];
+  room.G = [];
+  room.X = [];
+  room.ev = [];
+  room.links = [];
+  room.fullLink = 0;
+  room.t = 0;
+  room.eid = 0;
+  room.frostT = 0;
+  room.orbAngle = 0;
+  room.kills = 0;
+  room.xp = 0;
+  room.lvl = 1;
+  room.need = 10;
+  room.wave = 0;
+  room.toSpawn = 0;
+  room.spawnCd = 0;
+  room.waveDelay = 0.6;
+  room.paused = false;
+  room.pausedBy = -1;
+  room.recorded = false;
+  room.enemyHash = new SpatialHash(96);
+  room._flow = null;
 
-function damagePlayer(r, p, rawDmg) {
-  const linkRed = p.linked === 2 ? 0.12 : (p.linked === 1 ? 0.05 : 0);
-  const totalRed = Math.min(0.78, (p.S.armor || 0) + linkRed);
-  const dmg = rawDmg * (1 - totalRed);
-  p.S.hp -= dmg;
-  p.invT = 0.75;
-  p.st.taken += dmg;
-  if (p.i !== undefined) r.ev.push([Math.round(p.x), Math.round(p.y), 11, p.i]);
-  if (p.S.hp <= 0) {
-    p.S.hp = 0;
-    p.down = 1;
+  const cnt = Math.max(1, room.pl.length);
+  room.pl.forEach((p, idx) => {
+    p.i = idx;
+    const ang = (idx / cnt) * TAU;
+    const rad = cnt === 1 ? 0 : 54;
+    p.x = W / 2 + Math.cos(ang) * rad;
+    p.y = H / 2 + Math.sin(ang) * rad;
+    p.dx = 0;
+    p.dy = 0;
+    p.down = false;
     p.rev = 0;
     p.revBy = 0;
-  }
-}
-
-function getEffectiveDmgMult(p) {
-  const linkMult = p.linked === 2 ? 1.25 : (p.linked === 1 ? 1.10 : 1);
-  return p.S.dmg * linkMult;
-}
-
-function autoPickChoice(r, p) {
-  if (!p.ch || !p.ch.length) return;
-  applyUpgrade(r, p, p.ch[0]);
-  p.invT = Math.max(p.invT, 0.6);
-  p.pend = Math.max(0, p.pend - 1);
-  if (p.pend > 0) offerUpgrades(p, r.lvl);
-  else {
+    p.invT = 1.5;
+    p.dsh = 0;
+    p.dc = 0;
+    p.scd = 0.2;
+    p.shots = 0;
+    p.sc = 0;
+    p.droneCd = 0.5;
+    p.frostTick = 0;
+    p.lsBank = 0;
+    p.pend = 0;
     p.ch = null;
     p.pickTimer = 0;
+    p.rerolls = 2;
+    p.inv = {};
+    p.combos = {};
+    p.superCombos = {};
+    p.eloDelta = 0;
+    p.st = { kills: 0, dmg: 0, taken: 0, revives: 0, gems: 0 };
+    p.S = makeBaseStats(p.skin);
+  });
+}
+
+function startNextWave(room) {
+  room.wave += 1;
+  const pCount = Math.max(1, room.pl.length);
+  const pMult = 1 + (pCount - 1) * 0.42;
+
+  if (room.wave === MAX_WAVE) {
+    spawnBoss(room, 9);
+    room.toSpawn = Math.round((10 + room.wave * 0.6) * pMult);
+  } else if (room.wave % 5 === 0) {
+    spawnBoss(room);
+    room.toSpawn = Math.round((6 + room.wave * 0.8) * pMult);
+  } else {
+    room.toSpawn = Math.round((5 + room.wave * 1.85) * pMult);
+  }
+  room.spawnCd = 0.25;
+}
+
+function grantSquadXp(room, amount) {
+  const diff = DIFFICULTIES[room.diff] || DIFFICULTIES.medium;
+  let avgMult = 0;
+  for (const p of room.pl) avgMult += (p.S.xpMult || 1);
+  avgMult /= Math.max(1, room.pl.length);
+
+  room.xp += amount * diff.xpMult * avgMult;
+
+  while (room.xp >= room.need) {
+    room.xp -= room.need;
+    room.lvl += 1;
+    room.need = Math.round(10 + room.lvl * 5.2 + Math.pow(room.lvl, 1.38) * 1.6);
+
+    for (const p of room.pl) {
+      if (p.disconnected) continue;
+      p.pend += 1;
+      if (!p.ch) offerUpgrades(p, room.lvl);
+    }
   }
 }
 
-function tickRoom(r, onVictory) {
-  if (r.st !== "play" || !r.pl.length) return;
-
-  const now = Date.now();
-  const beforeLen = r.pl.length;
-  r.pl = r.pl.filter(p => !p.disconnected || (now - p.disconnectTime < RECONNECT_GRACE * 1000));
-  if (r.pl.length !== beforeLen) {
-    r.pl.forEach((p, idx) => { p.i = idx; });
-    if (r.pl.length === 0) return;
-  }
-
-  for (const p of r.pl) {
-    if (p.ch !== null) {
-      p.pickTimer -= DT;
-      if (p.pickTimer <= 0) autoPickChoice(r, p);
+function findNearestEnemy(room, x, y, maxDist = Infinity) {
+  let best = null;
+  let bestD2 = maxDist * maxDist;
+  for (let i = 0; i < room.E.length; i++) {
+    const e = room.E[i];
+    if (e.hp <= 0) continue;
+    const d2 = dist2(x, y, e.x, e.y);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = e;
     }
   }
+  return best;
+}
 
-  if (r.paused || r.pl.some(p => p.ch !== null)) return;
+function tickRoom(room, onWin) {
+  if (room.st !== "play") return;
 
-  r.t += DT;
-  const pl = r.pl;
-  const al = pl.filter(p => !p.down);
-  const pRate = 1 + (pl.length - 1) * 0.12;
-  const diff = DIFFICULTIES[r.diff] || DIFFICULTIES.medium;
+  // Expiration de grâce pour joueurs déconnectés
+  const nowMs = Date.now();
+  for (let i = room.pl.length - 1; i >= 0; i--) {
+    const p = room.pl[i];
+    if (p.disconnected && nowMs - p.disconnectTime >= RECONNECT_GRACE * 1000) {
+      room.pl.splice(i, 1);
+    }
+  }
+  if (room.pl.length === 0) {
+    room.st = "over";
+    return;
+  }
+  room.pl.forEach((p, idx) => { p.i = idx; });
 
-  r.links = [];
-  for (const p of pl) p.linked = 0;
-  const linkDist2 = 205 * 205;
-  for (let i = 0; i < al.length; i++) {
-    for (let j = i + 1; j < al.length; j++) {
-      if (dist2(al[i].x, al[i].y, al[j].x, al[j].y) < linkDist2) {
-        al[i].linked = 1; al[j].linked = 1;
-        r.links.push([al[i].i, al[j].i]);
+  // Gestion du compte à rebours de sélection automatique des améliorations
+  let anyPicking = false;
+  for (const p of room.pl) {
+    if (p.ch && p.ch.length > 0) {
+      anyPicking = true;
+      p.pickTimer -= DT;
+      if (p.pickTimer <= 0) {
+        const autoChoice = p.ch[0];
+        applyUpgrade(room, p, autoChoice);
+        p.invT = Math.max(p.invT, 0.6);
+        p.pend = Math.max(0, p.pend - 1);
+        if (p.pend > 0) offerUpgrades(p, room.lvl);
+        else {
+          p.ch = null;
+          p.pickTimer = 0;
+        }
       }
     }
   }
-  const neededPairs = (pl.length * (pl.length - 1)) / 2;
-  r.fullLink = (pl.length >= 2 && al.length === pl.length && r.links.length === neededPairs) ? 1 : 0;
-  if (r.fullLink) for (const p of al) p.linked = 2;
 
-  r.frostT -= DT;
-  const doFrostTick = r.frostT <= 0;
-  if (doFrostTick) r.frostT = 0.5;
+  if (room.paused || anyPicking) return;
 
-  for (const p of al) {
-    const full = p.linked === 2;
-    const spdMult = full ? 1.08 : 1;
-    const regenBonus = full ? 1.2 : (p.linked === 1 ? 0.4 : 0);
-    const rateMult = full ? 1.22 : (p.linked === 1 ? 1.12 : 1);
+  room.t += DT;
+  room.orbAngle = (room.orbAngle || 0) + 3.1 * DT;
+  if (!room.enemyHash) room.enemyHash = new SpatialHash(96);
 
-    const l = Math.hypot(p.dx, p.dy);
-    const k = l > 1 ? 1 / l : 1;
-    const sp = 175 * p.S.speed * spdMult * (p.dsh > 0 ? 3.2 : 1);
-    p.x += p.dx * k * sp * DT;
-    p.y += p.dy * k * sp * DT;
-    resolveEntityArena(p, p.r);
-    p.invT -= DT; p.dsh -= DT; p.dc -= DT;
-    p.S.hp = Math.min(p.S.maxHp, p.S.hp + (p.S.regen + regenBonus) * DT);
-    p.lsBank = Math.min(12, p.lsBank + 12 * DT);
-    p.cd -= DT;
+  // --- Liens d'escouade (proximité entre alliés vivants) ---
+  const alive = room.pl.filter(p => !p.down && !p.disconnected);
+  const links = [];
+  const LINK_DIST2 = 165 * 165;
+  for (let i = 0; i < alive.length; i++) {
+    for (let j = i + 1; j < alive.length; j++) {
+      if (dist2(alive[i].x, alive[i].y, alive[j].x, alive[j].y) <= LINK_DIST2) {
+        links.push([alive[i].i, alive[j].i]);
+      }
+    }
+  }
+  room.links = links;
+  const maxPairs = alive.length >= 2 ? (alive.length * (alive.length - 1)) / 2 : 0;
+  room.fullLink = alive.length >= 2 && links.length === maxPairs ? 1 : 0;
+  const squadDmgBonus = room.fullLink ? 1.18 : 1.0;
 
-    // Aura de givre : ralentit et déclenche Critiques, Vol de vie et Onde de choc
-    if (p.S.frostR > 0) {
-      const fr = p.S.frostR;
-      const fr2 = fr * fr;
-      const baseFrostDmg = Math.max(1.2, (p.S.frostDmg * 0.14) * p.S.dmg);
-      let hitCountInZone = 0;
+  // Fonction centrale des dégâts subis par un joueur
+  const damagePlayer = (p, rawDmg) => {
+    if (p.down || p.invT > 0) return;
+    const reduced = Math.max(1, rawDmg * (1 - Math.min(0.80, p.S.armor || 0)));
+    p.S.hp = Math.max(0, p.S.hp - reduced);
+    p.st.taken += reduced;
+    p.invT = 0.55;
+    room.ev.push([Math.round(p.x), Math.round(p.y), 11, p.i]);
 
-      for (const e of r.E) {
-        if (e.hp > 0 && dist2(p.x, p.y, e.x, e.y) <= fr2) {
-          e.slow = 0.25;
-          e.slowVal = Math.max(e.slowVal, p.S.frostSlow);
-          if (doFrostTick) {
-            hitCountInZone++;
-            const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
-            const dmgDealt = isCrit ? baseFrostDmg * p.S.critMult : baseFrostDmg;
-            hitEnemy(r, e, dmgDealt, p.i, isCrit);
+    if (p.S.hp <= 0) {
+      p.down = true;
+      p.rev = 0;
+      p.revBy = 0;
+      p.dsh = 0;
+    }
+  };
+
+  // --- Déplacements, régénération, réanimation, aura de givre, lames, tir & drones ---
+  for (const p of room.pl) {
+    if (p.invT > 0) p.invT = Math.max(0, p.invT - DT);
+    if (p.dc > 0) p.dc = Math.max(0, p.dc - DT);
+    if (p.dsh > 0) p.dsh = Math.max(0, p.dsh - DT);
+
+    // Banque max de vol de vie par seconde (anti-invulnérabilité)
+    p.lsBank = Math.min(p.S.maxHp * 0.16, (p.lsBank || 0) + p.S.maxHp * 0.08 * DT);
+
+    if (p.down) {
+      p.revBy = 0;
+      continue;
+    }
+
+    // Régénération passive
+    if (p.S.regen > 0 && p.S.hp < p.S.maxHp) {
+      p.S.hp = Math.min(p.S.maxHp, p.S.hp + p.S.regen * DT);
+    }
+
+    // Mouvement joueur
+    if (!p.disconnected) {
+      const mag = Math.hypot(p.dx, p.dy);
+      if (mag > 0.01) {
+        const nx = p.dx / Math.max(1, mag);
+        const ny = p.dy / Math.max(1, mag);
+        const spd = p.S.speed * (p.dsh > 0 ? 2.85 : 1.0);
+        p.x += nx * spd * DT;
+        p.y += ny * spd * DT;
+      }
+    }
+    resolveCircleArena(p, p.r, true);
+  }
+
+  // Réanimation des alliés à terre
+  for (const downP of room.pl) {
+    if (!downP.down) continue;
+    let helpers = 0;
+    let power = 0;
+    for (const helper of alive) {
+      if (dist2(downP.x, downP.y, helper.x, helper.y) <= 62 * 62) {
+        helpers++;
+        power += helper.S.revivePower || 1;
+      }
+    }
+    downP.revBy = helpers;
+    if (helpers > 0) {
+      downP.rev += power * DT;
+      if (downP.rev >= 2.2) {
+        downP.down = false;
+        downP.rev = 0;
+        downP.revBy = 0;
+        downP.S.hp = Math.round(downP.S.maxHp * 0.55);
+        downP.invT = 2.0;
+        for (const helper of alive) {
+          if (dist2(downP.x, downP.y, helper.x, helper.y) <= 62 * 62) {
+            helper.st.revives += 1;
           }
         }
       }
+    } else {
+      downP.rev = Math.max(0, downP.rev - 0.35 * DT);
+    }
+  }
 
-      if (doFrostTick && hitCountInZone > 0 && p.S.nova > 0) {
-        p.frostPulses = (p.frostPulses + 1) % 256;
-        if (p.frostPulses % p.S.novaEvery === 0) {
-          triggerNova(r, p.x, p.y, p);
+  // Vérification défaite totale
+  if (room.pl.every(p => p.down || p.disconnected)) {
+    room.st = "over";
+    return;
+  }
+
+  // --- Gestion des vagues et apparitions ---
+  if (room.toSpawn > 0) {
+    room.spawnCd -= DT;
+    if (room.spawnCd <= 0) {
+      spawnEnemy(room);
+      room.toSpawn -= 1;
+      room.spawnCd = Math.max(0.14, 0.72 - room.wave * 0.011);
+    }
+  } else if (room.E.length === 0) {
+    if (room.wave >= MAX_WAVE) {
+      room.st = "win";
+      if (typeof onWin === "function") onWin(room);
+      return;
+    }
+    room.waveDelay -= DT;
+    if (room.waveDelay <= 0) {
+      startNextWave(room);
+      room.waveDelay = 1.6;
+    }
+  }
+
+  // Reconstruit le SpatialHash des ennemis vivants
+  room.enemyHash.clear();
+  for (let i = 0; i < room.E.length; i++) {
+    if (room.E[i].hp > 0) room.enemyHash.insert(room.E[i]);
+  }
+
+  // --- Armes automatiques, aura de givre, lames orbitales et drones ---
+  for (const p of alive) {
+    // 1. Aura de givre (Cryomancien / upgrade 12)
+    if (p.S.frostR > 0) {
+      p.frostTick = (p.frostTick || 0) - DT;
+      const doFrostDmg = p.frostTick <= 0;
+      if (doFrostDmg) p.frostTick = 0.5;
+
+      const near = room.enemyHash.query(p.x, p.y, p.S.frostR + 36);
+      for (let i = 0; i < near.length; i++) {
+        const e = near[i];
+        if (e.hp <= 0) continue;
+        const maxD = p.S.frostR + (e.r || 11);
+        if (dist2(p.x, p.y, e.x, e.y) <= maxD * maxD) {
+          e.slow = 0.6;
+          e.slowVal = Math.max(e.slowVal || 0, p.S.frostSlow || 0.35);
+          if (doFrostDmg && p.S.frostDmg > 0) {
+            const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
+            const dmg = p.S.frostDmg * 0.5 * squadDmgBonus * (isCrit ? p.S.critMult : 1);
+            hitEnemy(room, e, dmg, p.i, isCrit);
+          }
         }
       }
     }
 
-    // Drones autonomes
-    if (p.S.drone > 0 && r.E.length) {
-      p.droneCd -= DT;
-      if (p.droneCd <= 0) {
-        const effRate = Math.max(0.1, (p.S.rate || 1) * rateMult);
-        p.droneCd = (0.95 / p.S.drone) / effRate;
-        let target = null, bestD2 = 1e9;
-        for (const e of r.E) {
-          const d2 = dist2(e.x, e.y, p.x, p.y);
-          if (d2 < bestD2) { bestD2 = d2; target = e; }
+    // 2. Lames orbitales
+    if (p.S.orb > 0) {
+      const orbCount = p.S.orb;
+      const orbRad = p.S.orbRad || 62;
+      const bladeHitR = 13 * (p.S.orbSize || 1);
+      const bladeDmg = 14 * p.S.dmg * (p.S.orbDmgMult || 1) * squadDmgBonus * DT * 6.5;
+
+      for (let q = 0; q < orbCount; q++) {
+        const oa = room.orbAngle * (p.S.orbSpd || 1) + (q * TAU) / orbCount;
+        const bx = p.x + Math.cos(oa) * orbRad;
+        const by = p.y + Math.sin(oa) * orbRad;
+        const near = room.enemyHash.query(bx, by, bladeHitR + 36);
+        for (let i = 0; i < near.length; i++) {
+          const e = near[i];
+          if (e.hp <= 0) continue;
+          const hitD = bladeHitR + (e.r || 11);
+          if (dist2(bx, by, e.x, e.y) <= hitD * hitD) {
+            const isCrit = Math.random() < (p.S.crit * 0.35);
+            hitEnemy(room, e, isCrit ? bladeDmg * p.S.critMult : bladeDmg, p.i, isCrit);
+          }
         }
+      }
+    }
+
+    // 3. Tir automatique principal
+    p.scd -= DT;
+    if (p.scd <= 0 && room.E.length > 0) {
+      const target = findNearestEnemy(room, p.x, p.y, 760);
+      if (target) {
+        p.scd = 1 / Math.max(0.25, p.S.rate);
+        p.sc = (p.sc + 1) % 1000;
+        p.shots += 1;
+
+        const baseAng = Math.atan2(target.y - p.y, target.x - p.x);
+        const count = Math.max(1, p.S.multi);
+        const spread = count === 1 ? 0 : Math.min(0.65, 0.11 * (count - 1));
+
+        for (let s = 0; s < count; s++) {
+          const frac = count === 1 ? 0 : (s / (count - 1)) - 0.5;
+          const ang = baseAng + frac * spread;
+          const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
+          const baseDmg = 10 * p.S.dmg * squadDmgBonus;
+          room.B.push({
+            x: p.x + Math.cos(ang) * 14,
+            y: p.y + Math.sin(ang) * 14,
+            vx: Math.cos(ang) * p.S.projSpd,
+            vy: Math.sin(ang) * p.S.projSpd,
+            dmg: isCrit ? baseDmg * p.S.critMult : baseDmg,
+            crit: isCrit,
+            owner: p.i,
+            pierce: p.S.pierce || 0,
+            bounce: p.S.bounce || 0,
+            big: count >= 4 || p.S.dmg >= 2.2,
+            life: 1.65,
+            hitIds: new Set()
+          });
+        }
+
+        room.ev.push([Math.round(p.x), Math.round(p.y), 10, p.i]);
+
+        if (p.S.nova > 0 && p.shots % (p.S.novaEvery || 5) === 0) {
+          triggerNova(room, p.x, p.y, p);
+        }
+      }
+    }
+
+    // 4. Drones autonomes
+    if (p.S.drone > 0) {
+      p.droneCd -= DT;
+      if (p.droneCd <= 0 && room.E.length > 0) {
+        const target = findNearestEnemy(room, p.x, p.y, 680);
         if (target) {
-          const ang = Math.atan2(target.y - (p.y - 16), target.x - p.x);
-          const v = 500 * p.S.projSpd;
-          r.B.push({
-            x: p.x, y: p.y - 16, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v,
-            l: 1.0, p: 0, bn: p.S.bounce, h: new Set(), o: p.i,
-            d: getEffectiveDmgMult(p) * 0.72, hv: 0, cr: p.S.crit, cm: p.S.critMult, nv: 0
+          p.droneCd = Math.max(0.22, 0.95 / (1 + (p.S.drone - 1) * 0.45));
+          const ang = Math.atan2(target.y - (p.y - 20), target.x - p.x);
+          const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
+          const dmg = 8.5 * p.S.dmg * squadDmgBonus * (isCrit ? p.S.critMult : 1);
+          room.B.push({
+            x: p.x,
+            y: p.y - 20,
+            vx: Math.cos(ang) * (p.S.projSpd * 1.15),
+            vy: Math.sin(ang) * (p.S.projSpd * 1.15),
+            dmg,
+            crit: isCrit,
+            owner: p.i,
+            pierce: 0,
+            bounce: 0,
+            big: false,
+            life: 1.45,
+            hitIds: new Set()
           });
         }
       }
     }
-
-    // Tir principal
-    if (p.cd <= 0 && r.E.length) {
-      let n = null, nd = 1e9;
-      for (const e of r.E) {
-        const d = dist2(e.x, e.y, p.x, p.y);
-        if (d < nd) { nd = d; n = e; }
-      }
-      const an = Math.atan2(n.y - p.y, n.x - p.x);
-      const dm = getEffectiveDmgMult(p);
-      const hasHeavy = (p.combos[0] || 0) > 0 || Object.keys(p.superCombos).length > 0 || full;
-      const bSpd = 460 * p.S.projSpd;
-      p.sc = (p.sc + 1) % 256;
-      const isNova = (p.S.nova > 0 && (p.sc % p.S.novaEvery === 0)) ? 1 : 0;
-      const spread = p.S.multi <= 1 ? 0 : Math.min(0.09, 0.48 / (p.S.multi - 1));
-
-      for (let i = 0; i < p.S.multi; i++) {
-        const a = an + (i - (p.S.multi - 1) / 2) * spread;
-        r.B.push({
-          x: p.x, y: p.y, vx: Math.cos(a) * bSpd, vy: Math.sin(a) * bSpd,
-          l: 1.15 * Math.max(1, p.S.projSpd * 0.9), p: p.S.pierce, bn: p.S.bounce,
-          h: new Set(), o: p.i, d: dm, hv: hasHeavy ? 1 : 0,
-          cr: p.S.crit, cm: p.S.critMult, nv: (i === 0 ? isNova : 0)
-        });
-      }
-      p.cd = 0.52 / (p.S.rate * rateMult);
-    }
   }
 
-  // Projectiles joueurs (rejet rapide par boîte englobante + Set)
-  const bounceMax2 = 245 * 245;
-  for (const b of r.B) {
-    const prevX = b.x;
-    const prevY = b.y;
+  // --- Mise à jour des projectiles alliés ---
+  for (let i = room.B.length - 1; i >= 0; i--) {
+    const b = room.B[i];
+    b.life -= DT;
+    if (b.life <= 0) {
+      room.B.splice(i, 1);
+      continue;
+    }
+
+    const ox = b.x;
+    const oy = b.y;
     b.x += b.vx * DT;
     b.y += b.vy * DT;
-    bounceOrStopProjectile(b, prevX, prevY);
-    b.l -= DT;
-    if (b.l <= 0) continue;
 
-    const minX = Math.min(prevX, b.x) - 42;
-    const maxX = Math.max(prevX, b.x) + 42;
-    const minY = Math.min(prevY, b.y) - 42;
-    const maxY = Math.max(prevY, b.y) + 42;
+    // Rebonds sur les bords de l'arène
+    let bounced = false;
+    if (b.x < WALL_PAD) {
+      if (b.bounce > 0) { b.x = WALL_PAD; b.vx = Math.abs(b.vx); b.bounce--; bounced = true; }
+      else { room.B.splice(i, 1); continue; }
+    } else if (b.x > W - WALL_PAD) {
+      if (b.bounce > 0) { b.x = W - WALL_PAD; b.vx = -Math.abs(b.vx); b.bounce--; bounced = true; }
+      else { room.B.splice(i, 1); continue; }
+    }
+    if (b.y < WALL_PAD) {
+      if (b.bounce > 0) { b.y = WALL_PAD; b.vy = Math.abs(b.vy); b.bounce--; bounced = true; }
+      else { room.B.splice(i, 1); continue; }
+    } else if (b.y > H - WALL_PAD) {
+      if (b.bounce > 0) { b.y = H - WALL_PAD; b.vy = -Math.abs(b.vy); b.bounce--; bounced = true; }
+      else { room.B.splice(i, 1); continue; }
+    }
 
-    for (const e of r.E) {
-      if (b.l <= 0) break;
-      if (e.hp <= 0) continue;
-      if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY) continue;
-      const rad = e.r + 5;
-      if (distToSegment2(prevX, prevY, b.x, b.y, e.x, e.y) > rad * rad) continue;
-
-      const isCrit = b.cr > 0 && Math.random() < b.cr;
-      hitEnemy(r, e, isCrit ? b.d * b.cm : b.d, b.o, isCrit);
-      b.h.add(e.id);
-
-      if (b.nv) {
-        b.nv = 0;
-        const owner = pl[b.o];
-        if (owner) triggerNova(r, e.x, e.y, owner);
+    // Rebonds ou blocage sur les obstacles physiques du château
+    const hitObs = hitObstacleSegment(b.x, b.y, b.big ? 4 : 3);
+    if (hitObs) {
+      if (b.bounce > 0) {
+        const dot = b.vx * hitObs.nx + b.vy * hitObs.ny;
+        b.vx -= 2 * dot * hitObs.nx;
+        b.vy -= 2 * dot * hitObs.ny;
+        b.x = ox + b.vx * DT * 0.5;
+        b.y = oy + b.vy * DT * 0.5;
+        b.bounce--;
+        bounced = true;
+      } else {
+        room.B.splice(i, 1);
+        continue;
       }
+    }
+    if (bounced) b.hitIds.clear();
 
-      if (b.bn > 0) {
-        let nextT = null, bestD2 = bounceMax2;
-        for (const cand of r.E) {
-          if (cand.hp <= 0 || b.h.has(cand.id)) continue;
-          const d2 = dist2(e.x, e.y, cand.x, cand.y);
-          if (d2 < bestD2) { bestD2 = d2; nextT = cand; }
-        }
-        if (nextT) {
-          b.bn--;
-          b.x = e.x;
-          b.y = e.y;
-          const ang = Math.atan2(nextT.y - e.y, nextT.x - e.x);
-          const spd = Math.hypot(b.vx, b.vy) || 460;
-          b.vx = Math.cos(ang) * spd;
-          b.vy = Math.sin(ang) * spd;
-          b.l = Math.max(b.l, 0.55);
+    // Détection d'impact sur les ennemis proches du segment
+    const midX = (ox + b.x) * 0.5;
+    const midY = (oy + b.y) * 0.5;
+    const segR = Math.hypot(b.x - ox, b.y - oy) * 0.5 + 42;
+    const candidates = room.enemyHash.query(midX, midY, segR);
+
+    let destroyed = false;
+    for (let j = 0; j < candidates.length; j++) {
+      const e = candidates[j];
+      if (e.hp <= 0 || b.hitIds.has(e.id)) continue;
+      const hitR = (e.r || 11) + (b.big ? 5 : 3);
+      if (distToSegment2(ox, oy, b.x, b.y, e.x, e.y) <= hitR * hitR) {
+        b.hitIds.add(e.id);
+        hitEnemy(room, e, b.dmg, b.owner, b.crit);
+
+        if (b.bounce > 0) {
+          b.bounce--;
+          const nxt = findNearestEnemy(room, e.x, e.y, 260);
+          if (nxt && nxt !== e) {
+            const spd = Math.hypot(b.vx, b.vy);
+            const ang = Math.atan2(nxt.y - e.y, nxt.x - e.x);
+            b.vx = Math.cos(ang) * spd;
+            b.vy = Math.sin(ang) * spd;
+          }
+        } else if (b.pierce > 0) {
+          b.pierce--;
+        } else {
+          destroyed = true;
           break;
         }
       }
-      if (--b.p < 0) b.l = 0;
+    }
+
+    if (destroyed) {
+      room.B.splice(i, 1);
     }
   }
-  r.B = r.B.filter(b => b.l > 0);
 
-  updateEnemies(r, al, pRate, (t, rawDmg) => damagePlayer(r, t, rawDmg));
-  for (const e of r.E) {
-    if (e.hp > 0) resolveEntityArena(e, e.r || 11);
-  }
+  // --- IA et déplacement des ennemis (via entities.js / Flow Field) ---
+  const pRate = 1 + (Math.max(1, room.pl.length) - 1) * 0.14;
+  updateEnemies(room, alive, pRate, damagePlayer);
 
-  r.E = r.E.filter(e => {
-    if (e.hp > 0) return true;
-    r.kills++;
-    r.G.push({ x: e.x, y: e.y, v: e.xp });
-    r.ev.push([Math.round(e.x), Math.round(e.y), e.k]);
-    if (e.k === 6) explodeKamikaze(r, e);
-    if (e.k === 4) {
-      for (const p of pl) {
-        p.pend++;
-        p.rerolls = Math.min(5, (p.rerolls || 0) + 1);
-        if (!p.ch) offerUpgrades(p, r.lvl);
-        if (p.down) { p.down = 0; p.rev = 0; p.revBy = 0; p.invT = 4.0; }
-        p.S.hp = Math.min(p.S.maxHp, Math.max(p.S.hp, p.S.maxHp * 0.5) + p.S.maxHp * 0.35);
-      }
-    }
-    return false;
-  });
-
-  const revRad2 = 62 * 62;
-  for (const d of pl) if (d.down) {
-    const helpers = al.filter(p => !p.down && !p.disconnected && dist2(p.x, p.y, d.x, d.y) < revRad2);
-    if (helpers.length > 0) {
-      let revBonus = 1 + (helpers.length - 1) * 0.85;
-      for (const h of helpers) revBonus += (h.S.revivePower || 0);
-      d.rev += DT * revBonus;
-      d.revBy = helpers.length;
-    } else {
-      d.rev = Math.max(0, d.rev - DT * 0.5);
-      d.revBy = 0;
-    }
-    if (d.rev >= 2.2) {
-      d.down = 0; d.S.hp = d.S.maxHp * 0.65; d.invT = 4.0; d.rev = 0; d.revBy = 0;
-      for (const h of helpers) { h.st.revives++; h.invT = Math.max(h.invT, 1.2); }
-    }
-  }
-  if (pl.every(p => p.down)) { r.st = "over"; return; }
-
-  if (r.toSpawn > 0) {
-    r.spawnCd -= DT;
-    if (r.spawnCd <= 0) {
-      spawnEnemy(r);
-      r.toSpawn--;
-      r.spawnCd = Math.max(0.08, (0.40 - r.wave * 0.005) / (1 + (pl.length - 1) * 0.18));
-    }
-  } else if (r.E.length === 0) {
-    if (r.wave >= MAX_WAVE) {
-      r.st = "win";
-      if (onVictory) onVictory(r);
-      return;
-    }
-    r.waveDelay -= DT;
-    if (r.waveDelay <= 0) {
-      const wasBoss = (r.wave > 0 && r.wave % 5 === 0);
-      r.wave++;
-      r.waveDelay = wasBoss ? 5.5 : 4.5;
-      if (r.wave >= 45 && r.wave <= 50) {
-        const multBoss = 1 + (pl.length - 1) * 0.48;
-        const bossCount = r.wave === 50 ? 5 : Math.min(4, 2 + Math.floor((r.wave - 45) / 2));
-        const order = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5);
-        for (let bi = 0; bi < bossCount; bi++) spawnBoss(r, order[bi % 5]);
-        r.toSpawn = Math.round((10 + r.wave * 0.6) * multBoss);
-      } else if (r.wave % 5 === 0) {
-        spawnBoss(r);
-        r.toSpawn = Math.round((6 + r.wave * 0.8) * (1 + (pl.length - 1) * 0.48));
+  // --- Nettoyage des ennemis éliminés & drop des gemmes XP ---
+  for (let i = room.E.length - 1; i >= 0; i--) {
+    const e = room.E[i];
+    if (e.hp <= 0) {
+      room.kills += 1;
+      if (e.k === 6) {
+        explodeKamikaze(room, e);
       } else {
-        r.toSpawn = Math.round((5 + r.wave * 1.85) * (1 + (pl.length - 1) * 0.32));
+        room.ev.push([Math.round(e.x), Math.round(e.y), e.k === 4 ? 4 : e.k]);
       }
-      r.spawnCd = 0.12;
-    }
-  }
 
-  const live = pl.filter(p => !p.down);
-  for (const p of live) if (p.S.orb > 0) {
-    const orbRad = Math.min(115, p.S.orbRad || 58);
-    const hitPad = 8 * (p.S.orbSize || 1.0);
-    const bladeDmg = 1.15 * getEffectiveDmgMult(p) * (p.S.orbDmgMult || 1.0);
-    for (let k = 0; k < p.S.orb; k++) {
-      const a = r.t * 2.5 * p.S.orbSpd + k * TAU / p.S.orb;
-      const bx = p.x + Math.cos(a) * orbRad;
-      const by = p.y + Math.sin(a) * orbRad;
-      for (const e of r.E) if (!(e.bc > 0) && e.hp > 0) {
-        const rad = e.r + hitPad;
-        if (dist2(e.x, e.y, bx, by) < rad * rad) {
-          const isCrit = p.S.crit > 0 && Math.random() < p.S.crit;
-          hitEnemy(r, e, isCrit ? bladeDmg * p.S.critMult : bladeDmg, p.i, isCrit);
-          e.bc = 0.28;
+      const gemCount = e.k === 4 ? 8 : 1;
+      const xpPerGem = Math.max(1, Math.round((e.xp || 1) / gemCount));
+      for (let g = 0; g < gemCount; g++) {
+        if (room.G.length >= 260) {
+          grantSquadXp(room, xpPerGem);
+        } else {
+          const a = Math.random() * TAU;
+          const off = gemCount > 1 ? rnd(4, 24) : 0;
+          room.G.push({
+            x: Math.max(WALL_PAD + 8, Math.min(W - WALL_PAD - 8, e.x + Math.cos(a) * off)),
+            y: Math.max(WALL_PAD + 8, Math.min(H - WALL_PAD - 8, e.y + Math.sin(a) * off)),
+            xp: xpPerGem,
+            l: 45
+          });
         }
       }
+      room.E.splice(i, 1);
     }
   }
-  for (const e of r.E) e.bc -= DT;
 
-  r.X = r.X.filter(b => {
-    b.x += b.vx * DT; b.y += b.vy * DT; b.l -= DT;
-    if (b.l <= 0) return false;
-    if (b.x < WALL_PAD || b.x > W - WALL_PAD || b.y < WALL_PAD || b.y > H - WALL_PAD) return false;
-    for (let i = 0; i < MAP_OBSTACLES.length; i++) {
-      const obs = MAP_OBSTACLES[i];
-      if (obs.shape === "circle") {
-        const dx = b.x - obs.x, dy = b.y - obs.y;
-        if (dx * dx + dy * dy < (obs.r + 3) * (obs.r + 3)) return false;
-      } else if (b.x >= obs.x - 3 && b.x <= obs.x + obs.w + 3 && b.y >= obs.y - 3 && b.y <= obs.y + obs.h + 3) {
-        return false;
+  // --- Mise à jour des projectiles ennemis ---
+  for (let i = room.X.length - 1; i >= 0; i--) {
+    const xb = room.X[i];
+    xb.l -= DT;
+    if (xb.l <= 0) {
+      room.X.splice(i, 1);
+      continue;
+    }
+    const ox = xb.x;
+    const oy = xb.y;
+    xb.x += xb.vx * DT;
+    xb.y += xb.vy * DT;
+
+    if (xb.x < WALL_PAD || xb.x > W - WALL_PAD || xb.y < WALL_PAD || xb.y > H - WALL_PAD || hitObstacleSegment(xb.x, xb.y, 4)) {
+      room.X.splice(i, 1);
+      continue;
+    }
+
+    let hitP = false;
+    for (const p of alive) {
+      const hitR = p.r + 5;
+      if (distToSegment2(ox, oy, xb.x, xb.y, p.x, p.y) <= hitR * hitR) {
+        damagePlayer(p, xb.d);
+        hitP = true;
+        break;
       }
     }
-    for (const p of live) if (p.invT <= 0) {
-      const rad = p.r + 5;
-      if (dist2(p.x, p.y, b.x, b.y) < rad * rad) { damagePlayer(r, p, b.d || 10); return false; }
-    }
-    return true;
-  });
+    if (hitP) room.X.splice(i, 1);
+  }
 
-  r.G = r.G.filter(g => {
-    let n = null, nd2 = 1e12;
-    for (const p of live) {
-      if (p.disconnected) continue;
+  // --- Aimantation et collecte des gemmes d'XP ---
+  for (let i = room.G.length - 1; i >= 0; i--) {
+    const g = room.G[i];
+    g.l -= DT;
+    if (g.l <= 0) {
+      room.G.splice(i, 1);
+      continue;
+    }
+
+    let collector = null;
+    let bestD2 = Infinity;
+    for (const p of alive) {
       const d2 = dist2(g.x, g.y, p.x, p.y);
-      if (d2 < nd2) { nd2 = d2; n = p; }
-    }
-    if (!n) return true;
-    const pull = r.E.length === 0 && r.toSpawn === 0 ? 190 : n.S.magnet;
-    if (nd2 < pull * pull) {
-      const d = Math.sqrt(nd2) || 1;
-      g.x += (n.x - g.x) / d * 340 * DT;
-      g.y += (n.y - g.y) / d * 340 * DT;
-    }
-    const pickR = n.r + 6;
-    if (nd2 < pickR * pickR) {
-      r.xp += g.v * 1.15 * n.S.xpMult * diff.xpMult;
-      n.st.gems++;
-      r.ev.push([Math.round(n.x), Math.round(n.y), 12, n.i]);
-      while (r.xp >= r.need) {
-        r.xp -= r.need; r.lvl++; r.need = nextNeed(r.lvl, pl.length);
-        for (const p of pl) { p.pend++; if (p.ch === null) offerUpgrades(p, r.lvl); }
+      const magR = p.S.magnet || 85;
+      if (d2 <= magR * magR && d2 < bestD2) {
+        bestD2 = d2;
+        collector = p;
       }
-      return false;
     }
-    return true;
-  });
+
+    if (collector) {
+      const d = Math.sqrt(bestD2) || 1;
+      const pullSpd = 340;
+      g.x += ((collector.x - g.x) / d) * pullSpd * DT;
+      g.y += ((collector.y - g.y) / d) * pullSpd * DT;
+
+      if (d <= collector.r + 12) {
+        collector.st.gems += 1;
+        grantSquadXp(room, g.xp || 1);
+        room.ev.push([Math.round(g.x), Math.round(g.y), 12, collector.i]);
+        room.G.splice(i, 1);
+      }
+    }
+  }
 }
 
-function buildSnapshot(r, leaderboard) {
-  const R = Math.round;
-  const lvlPz = r.pl.some(p => p.ch !== null) ? 1 : 0;
-  const pz = (lvlPz || r.paused) ? 1 : 0;
-  const bosses = r.E.filter(e => e.k === 4);
-  let bName = "", bHp = 0;
-
-  if (bosses.length === 1) {
-    bName = BOSSES_INFO[bosses[0].bk].name;
-    bHp = R(bosses[0].hp / bosses[0].mh * 100);
-  } else if (bosses.length > 1) {
-    const cur = bosses.reduce((s, e) => s + Math.max(0, e.hp), 0);
-    const tot = bosses.reduce((s, e) => s + e.mh, 0);
-    bName = `${bosses.length} BOSS (${bosses.map(b => BOSSES_INFO[b.bk].name).join(" · ")})`;
-    bHp = tot > 0 ? R(cur / tot * 100) : 0;
+// --- Construction et envoi des snapshots réseau ---
+function buildSnapshot(room, leaderboard) {
+  const boss = room.E.find(e => e.k === 4 && e.hp > 0);
+  let bossName = "";
+  if (boss) {
+    const info = BOSSES_INFO.find(b => b.id === boss.bk);
+    bossName = info ? info.name : "Boss";
   }
 
-  const ended = (r.st === "over" || r.st === "win");
-  const wd = (r.E.length === 0 && r.toSpawn === 0 && r.wave > 0 && r.wave < MAX_WAVE) ? Math.max(0, R(r.waveDelay * 10) / 10) : 0;
-  const theme = r.wave > 0 ? Math.floor((r.wave - 1) / 10) % MAP_THEMES.length : 0;
+  const th = Math.min(4, Math.floor((Math.max(1, room.wave) - 1) / 10));
+  const rem = Math.max(0, (room.toSpawn || 0) + room.E.length);
+  const anyPicking = room.pl.some(p => p.ch && p.ch.length > 0);
+  const pz = Boolean(room.paused || anyPicking);
 
-  const shared = {
-    mapW: W, mapH: H,
-    t: "s", st: r.st, code: r.code, diff: r.diff || "medium", n: r.pl.length, th: theme,
-    names: r.pl.map(p => p.name), skins: r.pl.map(p => p.skin), ranks: r.pl.map(p => p.rank),
-    tm: R(r.t * 10) / 10, k: r.kills, l: r.lvl, xp: R(r.xp * 10) / 10, nd: r.need,
-    lks: r.links, flk: r.fullLink, wv: r.wave, mw: MAX_WAVE,
-    rem: r.E.length + r.toSpawn, wd, pz, mpz: r.paused ? 1 : 0, pby: r.pausedBy,
-    bn: bName, bh: bHp, lb: ended ? leaderboard : null,
-    stats: r.pl.map(p => ({
-      i: p.i, name: p.name, skin: p.skin, rank: p.rank, elo: p.elo || 0, eloDelta: p.eloDelta || 0,
-      kills: p.st.kills, dmg: R(p.st.dmg), taken: R(p.st.taken), rev: p.st.revives, gems: p.st.gems,
-      cmb: Object.entries(p.combos).map(([id, lvl]) => ({ id: Number(id), lvl })),
-      sup: Object.keys(p.superCombos).map(id => ({ id: Number(id) }))
-    })),
-    p: r.pl.map(p => [
-      R(p.x), R(p.y), R(p.S.hp), R(p.S.maxHp), p.down, R(p.rev * 100) / 100, p.invT > 0 ? 1 : 0, p.pend,
-      R(p.S.magnet), R(Math.max(0, p.dc) * 10) / 10, p.S.orb, p.ch !== null ? 1 : 0,
-      p.dsh > 0 ? 1 : 0, p.sc, R(p.S.orbSpd * 100) / 100, p.linked, p.skin, p.revBy || 0,
-      R(p.S.frostR), p.st.kills, p.rank, p.S.drone,
-      R(p.S.orbRad || 62), R((p.S.orbSize || 1.0) * 100) / 100, p.disconnected ? 1 : 0
-    ]),
-    E: r.E.map(e => [R(e.x), R(e.y), e.k, R(e.hp / e.mh * 100), e.bk || 0, (e.dash > 0 || e.windup > 0 || e.spiral > 0) ? 1 : 0, e.slow > 0 ? 1 : 0, e.id]),
-    B: r.B.map(x => [R(x.x), R(x.y), R(x.vx), R(x.vy), x.o, x.hv || 0]),
-    G: r.G.map(g => [R(g.x), R(g.y)]),
-    X: r.X.map(x => [R(x.x), R(x.y), R(x.vx || 0), R(x.vy || 0)]),
-    oa: R(r.t * 310) / 100, ev: r.ev
-  };
-  r.ev = [];
+  const names = room.pl.map(p => p.name);
+  const skins = room.pl.map(p => p.skin);
+  const ranks = room.pl.map(p => p.rank || 0);
 
-  const sharedPrefix = JSON.stringify(shared).slice(0, -1);
-  for (const p of r.pl) if (p.ws && p.ws.readyState === 1 && !p.disconnected) {
-    const full = p.linked === 2;
-    const rateM = full ? 1.22 : (p.linked === 1 ? 1.12 : 1);
-    const linkRed = full ? 0.12 : (p.linked === 1 ? 0.05 : 0);
-    const regenBonus = full ? 1.2 : (p.linked === 1 ? 0.4 : 0);
-    const dmgEff = getEffectiveDmgMult(p);
-    const personal = JSON.stringify({
-      me: p.i, myRank: p.rank, myElo: p.elo || 0, rjKey: p.rejoinKey,
-      inv: p.inv,
-      cmb: Object.entries(p.combos).map(([id, lvl]) => ({ id: Number(id), lvl })),
-      sup: Object.keys(p.superCombos).map(id => ({ id: Number(id) })),
-      rr: p.rerolls || 0,
-      pt: p.ch ? Math.max(0, Math.ceil(p.pickTimer)) : 0,
-      stMe: {
-        hp: R(p.S.hp), maxHp: R(p.S.maxHp),
-        dmg: R(dmgEff * 100) / 100,
-        rate: R((p.S.rate * rateM / 0.52) * 10) / 10,
-        multi: p.S.multi,
-        pierce: p.S.pierce,
-        bounce: p.S.bounce,
-        crit: Math.min(95, R(p.S.crit * 100)),
-        critMult: R(p.S.critMult * 10) / 10,
-        speed: R(p.S.speed * (full ? 1.08 : 1) * 100),
-        armor: Math.min(78, R((p.S.armor + linkRed) * 100)),
-        regen: R((p.S.regen + regenBonus) * 10) / 10,
-        lifesteal: R(p.S.lifesteal * 1000) / 10,
-        magnet: R(p.S.magnet),
-        orb: p.S.orb,
-        orbRad: R(p.S.orbRad || 62),
-        orbDmg: R((p.S.orbDmgMult || 1) * 100),
-        orbSpd: R(p.S.orbSpd * 100),
-        nova: p.S.nova,
-        novaEvery: p.S.novaEvery,
-        frostR: R(p.S.frostR),
-        frostSlow: p.S.frostR > 0 ? R(p.S.frostSlow * 100) : 0,
-        corpseExp: R(p.S.corpseExp * 100),
-        projSpd: R(p.S.projSpd * 100),
-        xpMult: R(p.S.xpMult * 100),
-        drone: p.S.drone
-      },
-      ch: p.ch
-    }).slice(1);
-    p.ws.send(`${sharedPrefix},${personal}`);
+  const pArr = room.pl.map(p => [
+    Math.round(p.x),
+    Math.round(p.y),
+    Math.max(0, Math.round(p.S.hp * 10) / 10),
+    Math.round(p.S.maxHp),
+    p.down ? 1 : 0,
+    Math.round((p.rev || 0) * 100) / 100,
+    p.invT > 0 ? 1 : 0,
+    p.pend || 0,
+    Math.round(p.S.magnet || 85),
+    Math.max(0, Math.round((p.dc || 0) * 10) / 10),
+    p.S.orb || 0,
+    0,
+    0,
+    p.sc || 0,
+    Math.round((p.S.orbSpd || 1) * 100) / 100,
+    0,
+    p.skin || 0,
+    p.revBy || 0,
+    Math.round(p.S.frostR || 0),
+    p.st.kills || 0,
+    0,
+    p.S.drone || 0,
+    Math.round(p.S.orbRad || 62),
+    Math.round((p.S.orbSize || 1) * 100) / 100,
+    p.disconnected ? 1 : 0
+  ]);
+
+  const eArr = room.E.map(e => [
+    Math.round(e.x),
+    Math.round(e.y),
+    e.k,
+    Math.max(1, Math.ceil((e.hp / Math.max(1, e.mh)) * 100)),
+    e.bk || 0,
+    (e.windup > 0 || e.dash > 0 || (e.k === 7 && e.chg < 0.45)) ? 1 : 0,
+    e.slow > 0 ? 1 : 0,
+    e.id
+  ]);
+
+  const bArr = room.B.map(b => [
+    Math.round(b.x),
+    Math.round(b.y),
+    Math.round(b.vx),
+    Math.round(b.vy),
+    b.owner,
+    b.big ? 1 : 0
+  ]);
+
+  const gArr = room.G.map(g => [Math.round(g.x), Math.round(g.y)]);
+  const xArr = room.X.map(x => [Math.round(x.x), Math.round(x.y), Math.round(x.vx), Math.round(x.vy)]);
+
+  const stats = room.pl.map(p => ({
+    i: p.i,
+    name: p.name,
+    skin: p.skin,
+    kills: p.st.kills,
+    dmg: Math.round(p.st.dmg),
+    taken: Math.round(p.st.taken),
+    rev: p.st.revives,
+    gems: p.st.gems,
+    rank: p.rank || 0,
+    elo: p.elo || 0,
+    eloDelta: p.eloDelta || 0,
+    cmb: Object.entries(p.combos).map(([id, lvl]) => ({ id: Number(id), lvl })),
+    sup: Object.keys(p.superCombos).map(id => ({ id: Number(id) }))
+  }));
+
+  for (const me of room.pl) {
+    if (!me.ws || me.ws.readyState !== 1 || me.disconnected) continue;
+
+    const stMe = {
+      dmg: Math.round(me.S.dmg * 100) / 100,
+      rate: Math.round(me.S.rate * 10) / 10,
+      multi: me.S.multi,
+      pierce: me.S.pierce,
+      bounce: me.S.bounce,
+      crit: Math.round(me.S.crit * 100),
+      critMult: Math.round(me.S.critMult * 10) / 10,
+      projSpd: Math.round((me.S.projSpd / 440) * 100),
+      nova: me.S.nova,
+      novaEvery: me.S.novaEvery,
+      corpseExp: Math.round(me.S.corpseExp * 100),
+      drone: me.S.drone,
+      hp: Math.ceil(me.S.hp),
+      maxHp: Math.round(me.S.maxHp),
+      armor: Math.round(me.S.armor * 100),
+      regen: Math.round(me.S.regen * 10) / 10,
+      lifesteal: Math.round(me.S.lifesteal * 1000) / 10,
+      speed: Math.round((me.S.speed / 175) * 100),
+      orb: me.S.orb,
+      orbSpd: Math.round(me.S.orbSpd * 100),
+      frostSlow: Math.round(me.S.frostSlow * 100),
+      magnet: Math.round(me.S.magnet),
+      xpMult: Math.round(me.S.xpMult * 100)
+    };
+
+    const snap = {
+      t: "state",
+      code: room.code,
+      st: room.st,
+      diff: room.diff,
+      me: me.i,
+      rjKey: me.rejoinKey,
+      mapW: W,
+      mapH: H,
+      wv: room.wave,
+      mw: MAX_WAVE,
+      th,
+      rem,
+      l: room.lvl,
+      xp: Math.floor(room.xp),
+      nd: room.need,
+      tm: Math.round(room.t * 10) / 10,
+      k: room.kills,
+      n: room.pl.length,
+      names,
+      skins,
+      ranks,
+      myRank: me.rank || 0,
+      myElo: me.elo || 0,
+      pz,
+      mpz: Boolean(room.paused),
+      pby: room.pausedBy,
+      oa: Math.round((room.orbAngle || 0) * 100) / 100,
+      lks: room.links,
+      flk: room.fullLink ? 1 : 0,
+      bn: bossName,
+      bh: boss ? Math.max(1, Math.ceil((boss.hp / Math.max(1, boss.mh)) * 100)) : 0,
+      ch: me.ch,
+      pt: Math.ceil(me.pickTimer || 0),
+      rr: me.rerolls || 0,
+      inv: me.inv,
+      cmb: Object.entries(me.combos).map(([id, lvl]) => ({ id: Number(id), lvl })),
+      sup: Object.keys(me.superCombos).map(id => ({ id: Number(id) })),
+      stMe,
+      stats,
+      p: pArr,
+      E: eArr,
+      B: bArr,
+      G: gArr,
+      X: xArr,
+      ev: room.ev
+    };
+
+    if (leaderboard) snap.lb = leaderboard;
+
+    try {
+      me.ws.send(JSON.stringify(snap));
+    } catch (e) {}
   }
+
+  room.ev = [];
 }
 
 module.exports = {
-  isSkinTaken, findFreeSkin, buildPlayerStats,
-  createPlayer, resetRoom, tickRoom, buildSnapshot
+  isSkinTaken,
+  findFreeSkin,
+  createPlayer,
+  resetRoom,
+  tickRoom,
+  buildSnapshot
 };

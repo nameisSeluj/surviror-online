@@ -276,6 +276,11 @@ window.UI = (function () {
   }
 
   function showHome(App, errMsg) {
+    var reqCount = (App.friendRequests && App.friendRequests.incoming) ? App.friendRequests.incoming.length : 0;
+    var reqBadge = reqCount > 0
+      ? ' <span style="background:#e05656;color:#fff;padding:1px 6px;border-radius:10px;font-size:.66rem;margin-left:3px">+' + reqCount + "</span>"
+      : "";
+
     clearKeys();
     if (window.SoundFX) SoundFX.setCombatState(false, false);
 
@@ -298,7 +303,7 @@ window.UI = (function () {
           '<div><b>' + esc(u.username) + "</b> " + rankBadge(App, u.rank, u.elo) + "</div>" +
           '<div class="row" style="width:auto">' +
             '<button type="button" id="btnProfile">Profil</button>' +
-            '<button type="button" id="btnFriends">Amis (' + (App.friends ? App.friends.length : 0) + ")</button>" +
+            '<button type="button" id="btnFriends">Amis (' + (App.friends ? App.friends.length : 0) + ")" + reqBadge + "</button>" +
             '<button type="button" class="back" id="btnLogout">Déconnexion</button>' +
           "</div>" +
         "</div>" +
@@ -312,7 +317,7 @@ window.UI = (function () {
     } else {
       authHtml = '<div class="auth-box">' +
         '<div class="row">' +
-          '<input id="authUser" maxlength="18" placeholder="Pseudo compte">' +
+          '<input id="authUser" maxlength="24" placeholder="Pseudo compte">' +
           '<input id="authPass" type="password" maxlength="32" placeholder="Mot de passe">' +
           '<button type="button" id="btnLogin">Connexion</button>' +
           '<button type="button" id="btnRegister">Créer compte</button>' +
@@ -320,14 +325,14 @@ window.UI = (function () {
         '<div id="authErr" class="auth-err"></div>' +
         '<div class="row" style="margin-top:2px">' +
           '<span style="color:var(--muted);font-size:.71rem">Ou jouer en invité :</span>' +
-          '<input id="guestNick" maxlength="14" placeholder="Pseudo invité" value="' + esc(App.guestNick) + '">' +
+          '<input id="guestNick" maxlength="24" placeholder="Pseudo invité" value="' + esc(App.guestNick) + '">' +
         "</div>" +
       "</div>";
     }
 
     ov.style.display = "flex";
     ov.innerHTML = '<div class="pn">' +
-      '<img src="/logo.png" alt="Castle Unbound" class="home-logo">' +
+      '<img src="./logo.png" alt="Castle Unbound" class="home-logo">' +
       "<p>Reconquête du Château Maudit · Coop jusqu’à 6 joueurs · 50 vagues · Boss &amp; Ranked</p>" +
       (errMsg ? '<div class="auth-err">' + esc(errMsg) + "</div>" : "") +
       rejoinHtml +
@@ -341,6 +346,13 @@ window.UI = (function () {
       "</div>" +
       '<div class="row">' +
         '<button type="button" class="main" id="btnCreate">Créer une salle</button>' +
+        '<select id="offlineDiffSel" style="width:auto">' +
+          '<option value="easy">Facile</option>' +
+          '<option value="medium" selected>Moyen</option>' +
+        "</select>" +
+        '<button type="button" id="btnOfflineSolo">Solo Hors Ligne</button>' +
+      "</div>" +
+      '<div class="row">' +
         '<input id="joinCode" maxlength="4" placeholder="CODE" style="width:86px;text-transform:uppercase;text-align:center" value="' + esc(App.urlRoom) + '">' +
         '<button type="button" id="btnJoin">Rejoindre</button>' +
       "</div>" +
@@ -389,6 +401,10 @@ window.UI = (function () {
     }
 
     document.getElementById("btnCreate").onclick = function () { App.connectAndEnter("create"); };
+    document.getElementById("btnOfflineSolo").onclick = function () {
+      var diff = document.getElementById("offlineDiffSel").value || "medium";
+      App.startOfflineSolo(diff);
+    };
     document.getElementById("btnJoin").onclick = function () {
       var c = document.getElementById("joinCode").value.trim().toUpperCase();
       if (c.length === 4) App.connectAndEnter("join", c);
@@ -401,6 +417,11 @@ window.UI = (function () {
   }
 
   function showLobby(App, d) {
+    var reqCount = (App.friendRequests && App.friendRequests.incoming) ? App.friendRequests.incoming.length : 0;
+    var reqBadge = reqCount > 0
+      ? ' <span style="background:#e05656;color:#fff;padding:1px 6px;border-radius:10px;font-size:.66rem;margin-left:3px">+' + reqCount + "</span>"
+      : "";
+
     pauseKey = "";
     setSideHudsVisible(false);
     pk.style.display = "none";
@@ -471,7 +492,7 @@ window.UI = (function () {
           ? '<button type="button" class="main" id="btnStart">Lancer la partie (' + d.n + "/6)</button>"
           : '<button type="button" disabled>En attente de l’hôte…</button>') +
         '<button type="button" id="btnCopyLink">Copier le lien</button>' +
-        (App.user ? '<button type="button" id="btnLobFriends">Amis (' + (App.friends ? App.friends.length : 0) + ")</button>" : "") +
+        (App.user ? '<button type="button" id="btnLobFriends">Amis (' + (App.friends ? App.friends.length : 0) + ")" + reqBadge + "</button>" : "") +
         '<button type="button" id="btnLobSettings">Réglages</button>' +
         '<button type="button" class="back" id="btnLeave">Quitter</button>' +
       "</div>" +
@@ -529,7 +550,7 @@ window.UI = (function () {
 
     var curTheme = themes[d.th || 0] || { name: "Arène de Braises", accent: "#e5a93c" };
     var curDiff = diffs[d.diff || "medium"] || { name: "Medium", col: "#e5a93c" };
-    var curRk = ranks[d.myRank || 0] || { name: "Non classé" };
+    var curRk = App.isOffline ? { name: "Hors ligne" } : (ranks[d.myRank || 0] || { name: "Non classé" });
     var invData = extractInventory(d);
 
     var sqSig = d.p.map(function (p) {
@@ -746,7 +767,7 @@ window.UI = (function () {
     var meStat = (d.stats || [])[d.me] || {};
 
     var eloBanner = "";
-    if (d.diff === "ranked") {
+    if (!App.isOffline && d.diff === "ranked") {
       var delta = meStat.eloDelta || 0;
       var sign = delta >= 0 ? "+" : "";
       eloBanner = '<div class="promo-box' + (delta < 0 ? " miss" : "") + '">' +
@@ -912,8 +933,45 @@ window.UI = (function () {
     }
   }
 
-  function showFriends(App, msgErr) {
+  function showFriends(App, msgErr, msgOk) {
     var friends = App.friends || [];
+    var reqs = App.friendRequests || { incoming: [], outgoing: [] };
+    var incoming = reqs.incoming || [];
+    var outgoing = reqs.outgoing || [];
+
+    var incomingHtml = !incoming.length ? "" : (
+      '<div class="hud-title" style="margin-top:6px"><span>Demandes reçues (' + incoming.length + ")</span></div>" +
+      incoming.map(function (u) {
+        return '<div class="friend-row" style="border-color:rgba(89,184,120,.45)">' +
+          '<div class="friend-info">' +
+            '<img class="p-ava" src="' + Sprites.getSkinDataUrl(u.skin || 0, 0) + '" alt="">' +
+            '<div><b>' + esc(u.username) + "</b> " + rankBadge(App, u.rank, u.elo) +
+            '<div style="font-size:.67rem;color:#59b878">Souhaite t’ajouter en ami</div></div>' +
+          "</div>" +
+          '<div class="friend-acts">' +
+            '<button type="button" class="main" data-acc="' + u.id + '">Accepter</button>' +
+            '<button type="button" class="back" data-dec="' + u.id + '">Refuser</button>' +
+          "</div>" +
+        "</div>";
+      }).join("")
+    );
+
+    var outgoingHtml = !outgoing.length ? "" : (
+      '<div class="hud-title" style="margin-top:6px"><span>Demandes envoyées (' + outgoing.length + ")</span></div>" +
+      outgoing.map(function (u) {
+        return '<div class="friend-row">' +
+          '<div class="friend-info">' +
+            '<img class="p-ava" src="' + Sprites.getSkinDataUrl(u.skin || 0, 0) + '" alt="">' +
+            '<div><b>' + esc(u.username) + "</b> " + rankBadge(App, u.rank, u.elo) +
+            '<div style="font-size:.67rem;color:var(--muted)">En attente de réponse…</div></div>' +
+          "</div>" +
+          '<div class="friend-acts">' +
+            '<button type="button" class="back" data-dec="' + u.id + '">Annuler</button>' +
+          "</div>" +
+        "</div>";
+      }).join("")
+    );
+
     var listHtml = !friends.length
       ? '<p style="text-align:center;padding:12px">Aucun ami ajouté pour l’instant.</p>'
       : friends.map(function (f) {
@@ -939,26 +997,51 @@ window.UI = (function () {
 
     subModal.style.display = "flex";
     subModal.innerHTML = '<div class="modal-box">' +
-      '<div class="modal-head"><h3>Liste d’Amis (' + friends.length + ')</h3><button type="button" class="back" id="mClose">Fermer</button></div>' +
+      '<div class="modal-head"><h3>Amis (' + friends.length + ')</h3><button type="button" class="back" id="mClose">Fermer</button></div>' +
       '<form class="row" id="addFriendForm">' +
-        '<input id="friendNameIn" maxlength="18" placeholder="Pseudo du joueur à ajouter…">' +
-        '<button type="submit" class="main">Ajouter</button>' +
+        '<input id="friendNameIn" maxlength="24" placeholder="Pseudo du joueur à inviter…">' +
+        '<button type="submit" class="main">Envoyer demande</button>' +
       "</form>" +
       (msgErr ? '<div class="auth-err">' + esc(msgErr) + "</div>" : "") +
+      (msgOk ? '<div style="color:#59b878;font-size:.74rem;font-weight:700;text-align:center">' + esc(msgOk) + "</div>" : "") +
+      incomingHtml +
+      outgoingHtml +
+      '<div class="hud-title" style="margin-top:6px"><span>Liste d’Amis (' + friends.length + ")</span></div>" +
       '<div style="display:flex;flex-direction:column;gap:6px">' + listHtml + "</div>" +
     "</div>";
 
     protectAllInputs(subModal);
     document.getElementById("mClose").onclick = closeModals;
+
     document.getElementById("addFriendForm").onsubmit = function (e) {
       e.preventDefault();
       var val = document.getElementById("friendNameIn").value.trim();
       if (!val) return;
-      App.addFriend(val, function (err) {
-        showFriends(App, err);
+      App.addFriend(val, function (err, info) {
+        showFriends(App, err, info);
         if (!err && !App.S) showHome(App);
       });
     };
+
+    var accBtns = subModal.querySelectorAll("button[data-acc]");
+    for (var a = 0; a < accBtns.length; a++) {
+      accBtns[a].onclick = function () {
+        App.acceptFriend(parseInt(this.getAttribute("data-acc"), 10), function (err) {
+          showFriends(App, err, err ? null : "Demande d'ami acceptée !");
+          if (!App.S) showHome(App);
+        });
+      };
+    }
+
+    var decBtns = subModal.querySelectorAll("button[data-dec]");
+    for (var d = 0; d < decBtns.length; d++) {
+      decBtns[d].onclick = function () {
+        App.declineFriend(parseInt(this.getAttribute("data-dec"), 10), function (err) {
+          showFriends(App, err);
+          if (!App.S) showHome(App);
+        });
+      };
+    }
 
     var jBtns = subModal.querySelectorAll("button[data-join]");
     for (var i = 0; i < jBtns.length; i++) {
@@ -968,6 +1051,7 @@ window.UI = (function () {
         App.connectAndEnter("join", code);
       };
     }
+
     var dBtns = subModal.querySelectorAll("button[data-del]");
     for (var j = 0; j < dBtns.length; j++) {
       dBtns[j].onclick = function () {
@@ -1157,15 +1241,15 @@ window.UI = (function () {
           "</tr>";
         }).join("") +
       "</tbody></table></div>";
-      } else if (active === "lore") {
-        body =
-          '<div class="e-card" style="margin-bottom:8px"><b>La Chute de la Forteresse</b><span>Dressé sur une ligne de faille, le château abritait une rosace rituelle gravée à même la pierre. En ouvrant un portail d’invocation, les Nécromanciens de la cour ont brisé le cercle de confinement : une marée d’aberrations a englouti les remparts en une seule nuit.</span></div>' +
-          '<div class="e-card" style="margin-bottom:8px"><b>Le Lien d’Escouade &amp; les Gemmes d’Éther</b><span>Les reconquérants scellent un lien d’âme qui renforce leurs armes lorsqu’ils tiennent la ligne côte à côte. Chaque monstre banni libère une gemme d’éther permettant d’éveiller des Combos et Super-Combos.</span></div>' +
-          '<div class="hud-title"><span>Les Cinq Ailes du Château</span></div>' +
-          '<div class="ency-grid">' + (e.themes || []).map(function (th, idx) {
-            return '<div class="e-card" style="border-color:' + th.accent + '"><b style="color:' + th.accent + '">' + esc(th.wing || th.name) + " (Vagues " + (idx * 10 + 1) + "–" + ((idx + 1) * 10) + ")</b><span>" + esc(th.lore || "") + "</span><em>Gardien : " + esc(th.boss || "") + "</em></div>";
-          }).join("") + "</div>";
-        } else {
+    } else if (active === "lore") {
+      body =
+        '<div class="e-card" style="margin-bottom:8px"><b>La Chute de la Forteresse</b><span>Dressé sur une ligne de faille, le château abritait une rosace rituelle gravée à même la pierre. En ouvrant un portail d’invocation, les Nécromanciens de la cour ont brisé le cercle de confinement : une marée d’aberrations a englouti les remparts en une seule nuit.</span></div>' +
+        '<div class="e-card" style="margin-bottom:8px"><b>Le Lien d’Escouade &amp; les Gemmes d’Éther</b><span>Les reconquérants scellent un lien d’âme qui renforce leurs armes lorsqu’ils tiennent la ligne côte à côte. Chaque monstre banni libère une gemme d’éther permettant d’éveiller des Combos et Super-Combos.</span></div>' +
+        '<div class="hud-title"><span>Les Cinq Ailes du Château</span></div>' +
+        '<div class="ency-grid">' + (e.themes || []).map(function (th, idx) {
+          return '<div class="e-card" style="border-color:' + th.accent + '"><b style="color:' + th.accent + '">' + esc(th.wing || th.name) + " (Vagues " + (idx * 10 + 1) + "–" + ((idx + 1) * 10) + ")</b><span>" + esc(th.lore || "") + "</span><em>Gardien : " + esc(th.boss || "") + "</em></div>";
+        }).join("") + "</div>";
+    } else {
       var diffsObj = e.difficulties || {};
       var diffCards = Object.keys(diffsObj).map(function (dk) {
         var df = diffsObj[dk];

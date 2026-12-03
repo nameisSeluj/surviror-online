@@ -133,8 +133,8 @@ const MAP_OBSTACLES = [
 const CLASSES = [
   {
     id: 0, name: "Recrue", passive: "Polyvalent",
-    bonus: "+12 % dégâts, +10 % PV max et +10 % XP",
-    apply: s => { s.dmg *= 1.12; s.maxHp += 10; s.hp += 10; s.xpMult *= 1.1; }
+    bonus: "+12 % dégâts, +10 % PV max et +18 % XP",
+    apply: s => { s.dmg *= 1.12; s.maxHp += 10; s.hp += 10; s.xpMult *= 1.18; }
   },
   {
     id: 1, name: "Chevalier", passive: "Rempart",
@@ -183,7 +183,6 @@ const CLASSES = [
   }
 ];
 
-// Bonus 0, 1, 4, 13 inchangés ; tous les autres bonus sont nettement renforcés
 const UPGRADES = [
   {
     id: 0, short: "Dégâts",
@@ -289,8 +288,8 @@ const UPGRADES = [
   },
   {
     id: 16, short: "Aimant & XP",
-    desc: m => `Portée aimant +${Math.round(45 * m)} px et +${Math.round(18 * m)} % XP`,
-    apply: (s, m) => { s.magnet += Math.round(45 * m); s.xpMult *= 1 + 0.18 * m; }
+    desc: m => `Portée aimant +${Math.round(65 * m)} px et +${Math.round(32 * m)} % XP`,
+    apply: (s, m) => { s.magnet += Math.round(65 * m); s.xpMult *= 1 + 0.32 * m; }
   }
 ];
 
@@ -362,8 +361,8 @@ const COMBOS = [
   },
   {
     id: 9, name: "Éclair cinétique", req: [4, 16],
-    desc: "+14 % vitesse, -18 % recharge esquive et +55 px portée aimant",
-    apply: s => { s.speed *= 1.14; s.dashCd *= 0.82; s.magnet += 55; }
+    desc: "+14 % vitesse, -18 % recharge esquive, +65 px aimant et +20 % XP",
+    apply: s => { s.speed *= 1.14; s.dashCd *= 0.82; s.magnet += 65; s.xpMult *= 1.20; }
   },
   {
     id: 10, name: "Bastion immortel", req: [13, 6],
@@ -723,18 +722,34 @@ const ENEMIES_INFO = [
 ];
 
 const BOSSES_INFO = [
-  { id: 0, name: "Colosse de Braise", wave: "Vague 5 / 30", role: "Tir circulaire à 360° et onde thermique." },
-  { id: 1, name: "Faucheur Écarlate", wave: "Vague 10 / 35", role: "Charges rapides et salves en éventail." },
-  { id: 2, name: "Léviathan Astral", wave: "Vague 15 / 40", role: "Barrage spiralé continu." },
-  { id: 3, name: "Matriarche Virulente", wave: "Vague 20 / 45", role: "Invoque des nuées et projette des spores." },
-  { id: 4, name: "Seigneur du Néant", wave: "Vague 25 / 50", role: "Combine charges, anneaux et salves." }
+  { id: 0, name: "Colosse de Braise", wave: "Vagues 5 – 45 (Aléatoire)", role: "Tir circulaire à 360°, onde thermique et charge enflammée." },
+  { id: 1, name: "Faucheur Écarlate", wave: "Vagues 5 – 45 (Aléatoire)", role: "Charges enchaînées et salves en éventail." },
+  { id: 2, name: "Léviathan Astral", wave: "Vagues 5 – 45 (Aléatoire)", role: "Vortex d'attraction, téléportation et barrage spiralé." },
+  { id: 3, name: "Matriarche Virulente", wave: "Vagues 5 – 45 (Aléatoire)", role: "Invoque des nuées de sprinteurs et projette des salves en croix." },
+  { id: 4, name: "Seigneur du Néant", wave: "Vagues 5 – 45 (Aléatoire)", role: "Combine téléportations centrales, anneaux et tirs précis." },
+  { id: 5, name: "Archonte du Néant", wave: "Vagues 5 – 45 (Aléatoire)", role: "Téléportation tactique sur les flancs, croix rotative et puits gravitationnel." },
+  { id: 6, name: "Colosse d'Airain", wave: "Vagues 5 – 45 (Aléatoire)", role: "Charge blindée rebondissant sur les remparts avec onde sismique à l'impact." },
+  { id: 7, name: "Matriarche Spectrale", wave: "Vagues 5 – 45 (Aléatoire)", role: "Invoque des spectres et déploie des anneaux d'âmes en expansion." },
+  { id: 8, name: "Inquisiteur Solaire", wave: "Vagues 5 – 45 (Aléatoire)", role: "Rayon solaire balayant, éclats radieux et salves convergentes." },
+  { id: 9, name: "Malakor, l'Archinécromancien", wave: "Vague 50 (Boss Final)", role: "Maître du rituel ayant brisé le château : invocations, double spirale nécrotique et déchaînement final." }
 ];
 
 const INITIAL_PATCH_NOTES = [
   {
+    version: "v1.9 - Boss Légendaires, Flow Field & Solo Hors Ligne",
+    date_label: "02 Dec. 2026",
+    is_latest: true,
+    items: [
+      "5 nouveaux boss : Archonte du Néant, Colosse d'Airain, Matriarche Spectrale, Inquisiteur Solaire et Malakor, l'Archinécromancien en boss final de la vague 50.",
+      "Nouvelle IA de déplacement (Flow Field + contournement anti-blocage) : les ennemis contournent proprement les piliers et remparts effondrés.",
+      "Mode Solo Hors Ligne complet jouable sans connexion serveur, plus demandes d'amis avec notifications en direct et pseudos étendus à 24 caractères.",
+      "Améliorations de combat & ergonomie : effet visuel de dégâts subis, buff de l'aimant d'XP, HUD du salon modernisé, anti-cheat et optimisation serveur via grille spatiale."
+    ]
+  },
+  {
     version: "v1.8 - La Chute du Château & Grande Arène",
     date_label: "01 Dec. 2026",
-    is_latest: true,
+    is_latest: false,
     items: [
       "Lore : intégration de l’histoire du château tombé aux mains des monstres invoqués (accueil, HUD en partie et nouvel onglet « Chroniques » dans l’encyclopédie).",
       "Carte étendue (1600 × 1120) : arène quatre fois plus grande avec caméra fluide centrée sur le joueur, mini-carte tactique en bas à droite et indicateurs hors-champ pour les boss et alliés à terre.",

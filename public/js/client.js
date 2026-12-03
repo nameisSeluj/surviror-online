@@ -3,8 +3,11 @@
   var ctx = cv.getContext("2d");
   var W = 800, H = 560;
 
-  var RAILWAY_HTTP = "https://surviror-online-production.up.railway.app";
-  var isDesktop = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  var USE_TEST_SERVER = true;
+  var RAILWAY_HTTP = USE_TEST_SERVER
+    ? "https://surviror-online-test.up.railway.app"
+    : "https://surviror-online-production.up.railway.app";
+  var isDesktop = Boolean(window.desktopAPI && window.desktopAPI.isDesktop) || location.protocol === "file:";
   var API_BASE = isDesktop ? RAILWAY_HTTP : "";
   var WS_URL = isDesktop
     ? RAILWAY_HTTP.replace(/^http/, "ws")
@@ -13,13 +16,16 @@
   var App = window.App = {
     ws: null,
     S: null,
+    isOffline: false,
     vis: [],
     visE: {},
     visOa: 0,
     snapElapsed: 0,
+    cam: { x: 0, y: 0 },
     token: "",
     user: null,
     friends: [],
+    friendRequests: { incoming: [], outgoing: [] },
     activeGame: null,
     chatLog: [],
     guestNick: "",
@@ -29,6 +35,7 @@
     patchNotes: [],
     ency: {},
     tabHeld: false,
+    API_BASE: API_BASE,
 
     fmt: function (s) {
       s = Math.floor(s || 0);
@@ -38,6 +45,10 @@
       return (App.S && App.S.names && App.S.names[i]) ? App.S.names[i] : ("J" + (i + 1));
     },
     send: function (obj) {
+      if (App.isOffline && window.OfflineSolo) {
+        OfflineSolo.handleMessage(obj);
+        return;
+      }
       if (App.ws && App.ws.readyState === 1) App.ws.send(JSON.stringify(obj));
     },
     setSkin: function (sk) {
@@ -45,7 +56,7 @@
       try { localStorage.setItem("sq-skin", String(sk)); } catch (e) {}
     },
     setGuestNick: function (nick) {
-      App.guestNick = String(nick || "").trim().slice(0, 14);
+      App.guestNick = String(nick || "").trim().slice(0, 24);
       try { localStorage.setItem("sq-nick", App.guestNick); } catch (e) {}
     },
     authenticate: function (mode, username, password, cb) {
@@ -60,6 +71,7 @@
           App.token = data.token;
           App.user = data.user;
           App.friends = data.friends || [];
+          App.friendRequests = data.friendRequests || { incoming: [], outgoing: [] };
           App.activeGame = data.activeGame || null;
           App.selectedSkin = data.user.skin || 0;
           try { localStorage.setItem("sq-token", App.token); } catch (e) {}
@@ -72,7 +84,10 @@
       fetch(API_BASE + "/api/friends", { headers: { Authorization: "Bearer " + App.token } })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
-          if (d && d.friends) App.friends = d.friends;
+          if (d) {
+            if (d.friends) App.friends = d.friends;
+            if (d.friendRequests) App.friendRequests = d.friendRequests;
+          }
           if (cb) cb();
         })
         .catch(function () { if (cb) cb(); });
@@ -85,11 +100,40 @@
       })
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          if (d.error) return cb(d.error);
+          if (d.error) return cb(d.error, null);
           App.friends = d.friends || [];
-          cb(null);
+          if (d.friendRequests) App.friendRequests = d.friendRequests;
+          cb(null, d.info || null);
         })
-        .catch(function () { cb("Erreur réseau"); });
+        .catch(function () { cb("Erreur réseau", null); });
+    },
+    acceptFriend: function (fromId, cb) {
+      fetch(API_BASE + "/api/friends/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + App.token },
+        body: JSON.stringify({ fromId: fromId })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.friends) App.friends = d.friends;
+          if (d.friendRequests) App.friendRequests = d.friendRequests;
+          if (cb) cb(d.error || null);
+        })
+        .catch(function () { if (cb) cb("Erreur réseau"); });
+    },
+    declineFriend: function (otherId, cb) {
+      fetch(API_BASE + "/api/friends/decline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + App.token },
+        body: JSON.stringify({ userId: otherId })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.friends) App.friends = d.friends;
+          if (d.friendRequests) App.friendRequests = d.friendRequests;
+          if (cb) cb(d.error || null);
+        })
+        .catch(function () { if (cb) cb("Erreur réseau"); });
     },
     removeFriend: function (friendId, cb) {
       fetch(API_BASE + "/api/friends/remove", {
@@ -100,23 +144,52 @@
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (d.friends) App.friends = d.friends;
+          if (d.friendRequests) App.friendRequests = d.friendRequests;
           if (cb) cb();
         })
         .catch(function () { if (cb) cb(); });
     },
     logout: function () {
-      App.token = ""; App.user = null; App.friends = []; App.activeGame = null;
+      App.token = "";
+      App.user = null;
+      App.friends = [];
+      App.friendRequests = { incoming: [], outgoing: [] };
+      App.activeGame = null;
       try { localStorage.removeItem("sq-token"); } catch (e) {}
-      UI.clearKeys(); UI.showHome(App);
+      UI.clearKeys();
+      UI.showHome(App);
     },
     openWs: function (onOpenFn) {
+      if (App.isOffline && window.OfflineSolo) {
+        OfflineSolo.stop();
+        App.isOffline = false;
+      }
       if (App.ws) { try { App.ws.close(); } catch (e) {} }
       App.chatLog = [];
       App.vis = [];
       App.visE = {};
-      var ws = new WebSocket(WS_URL);
+      lastHp = [];
+      lastEHp = {};
+      UI.toast("Connexion au serveur…", "#e5a93c");
+      var ws;
+      try {
+        ws = new WebSocket(WS_URL);
+      } catch (e) {
+        UI.showHome(App, "Erreur WebSocket : " + e.message);
+        return;
+      }
       App.ws = ws;
-      ws.onopen = onOpenFn;
+      var opened = false;
+      ws.onopen = function () {
+        opened = true;
+        onOpenFn();
+      };
+      ws.onerror = function () {
+        if (App.ws === ws && !opened) {
+          App.ws = null;
+          UI.showHome(App, "Impossible de joindre le serveur (" + WS_URL + ").");
+        }
+      };
       ws.onmessage = function (ev) {
         var d = JSON.parse(ev.data);
         if (d.t === "err") {
@@ -133,6 +206,15 @@
           if (App.chatLog.length > 40) App.chatLog.shift();
           if (!d.sys && App.S && d.i !== App.S.me && window.SoundFX) SoundFX.chat();
           UI.renderChat(App);
+          return;
+        }
+        if (d.t === "social_sync") {
+          var prevIncoming = (App.friendRequests && App.friendRequests.incoming) ? App.friendRequests.incoming.length : 0;
+          App.friends = d.friends || [];
+          App.friendRequests = d.friendRequests || { incoming: [], outgoing: [] };
+          if (App.friendRequests.incoming.length > prevIncoming && window.UI) {
+            UI.toast("Nouvelle demande d'ami reçue !", "#59b878");
+          }
           return;
         }
         onSnapshot(d);
@@ -156,9 +238,51 @@
         App.send({ t: "rejoin", c: code, rjKey: rjKey, token: App.token });
       });
     },
+    startOfflineSolo: function (diff) {
+      if (!window.OfflineSolo) {
+        UI.showHome(App, "Module hors ligne indisponible.");
+        return;
+      }
+      if (App.ws) { try { App.ws.close(); } catch (e) {} App.ws = null; }
+      App.isOffline = true;
+      App.chatLog = [{ sys: true, text: "Mode Solo Hors Ligne actif (aucune connexion serveur)." }];
+      App.vis = [];
+      App.visE = {};
+      lastHp = [];
+      lastEHp = {};
+      var nick = (App.user && App.user.username) || App.guestNick || "Survivant";
+      var snapHandler = function (d) {
+        if (!d) return;
+        if (d.t === "chat") {
+          App.chatLog.push(d);
+          if (App.chatLog.length > 40) App.chatLog.shift();
+          UI.renderChat(App);
+          return;
+        }
+        onSnapshot(d);
+      };
+
+      Promise.resolve()
+        .then(function () {
+          return OfflineSolo.start({
+            diff: diff || "medium",
+            name: nick,
+            skin: App.selectedSkin
+          }, snapHandler);
+        })
+        .catch(function (err) {
+          console.error("[OfflineSolo] Erreur démarrage :", err);
+          App.isOffline = false;
+          UI.showHome(App, "Erreur mode hors ligne : " + (err && err.message ? err.message : "échec du chargement"));
+        });
+    },
     leaveRoom: function () {
+      if (App.isOffline && window.OfflineSolo) {
+        OfflineSolo.stop();
+        App.isOffline = false;
+      }
       if (App.ws) { var old = App.ws; App.ws = null; try { old.close(); } catch (e) {} }
-      App.S = null; App.vis = []; App.visE = {}; App.tabHeld = false; App.activeGame = null;
+      App.S = null; App.vis = []; App.visE = {}; lastHp = []; lastEHp = {}; App.tabHeld = false; App.activeGame = null;
       try {
         localStorage.removeItem("sq-rj-code");
         localStorage.removeItem("sq-rj-key");
@@ -179,6 +303,7 @@
   } catch (e) {}
 
   var lastHp = [], lastEHp = {};
+  var snapStamp = 0;
   var snapTime = performance.now();
   var snapInterval = 0.05;
 
@@ -195,12 +320,12 @@
     if (Math.abs(targetOa - App.visOa) > 0.45) App.visOa = targetOa;
 
     if (d.lb) App.lb = d.lb;
-    if (d.code && App.urlRoom !== d.code) {
+    if (!App.isOffline && d.code && App.urlRoom !== d.code) {
       App.urlRoom = d.code;
       history.replaceState(null, "", "?room=" + d.code);
     }
 
-    if (d.st === "play" && d.code && d.rjKey) {
+    if (!App.isOffline && d.st === "play" && d.code && d.rjKey) {
       App.activeGame = { code: d.code, rjKey: d.rjKey, wave: d.wv };
       try {
         localStorage.setItem("sq-rj-code", d.code);
@@ -244,7 +369,10 @@
         return;
       }
       if (evType === 11) {
-        if (v[3] === d.me && window.SoundFX) SoundFX.hurt();
+        if (v[3] === d.me) {
+          if (window.SoundFX) SoundFX.hurt();
+          if (window.Render && Render.triggerHurt) Render.triggerHurt();
+        }
         return;
       }
       if (evType === 12) {
@@ -291,29 +419,40 @@
       }
     });
 
-    var nextVisE = {};
-    var nextEHp = {};
+    snapStamp++;
     d.E.forEach(function (e, idx) {
       var eid = e[7] !== undefined ? e[7] : ("i_" + idx);
       var prev = App.visE[eid];
       var hitFlash = (lastEHp[eid] !== undefined && e[3] < lastEHp[eid]) ? 0.08 : (prev ? prev.flash : 0);
-      nextEHp[eid] = e[3];
+      lastEHp[eid] = e[3];
 
-      if (!prev || Math.hypot(e[0] - prev.x, e[1] - prev.y) > 120) {
-        nextVisE[eid] = { x: e[0], y: e[1], sx: e[0], sy: e[1], tx: e[0], ty: e[1], flash: hitFlash };
+      if (!prev) {
+        App.visE[eid] = { x: e[0], y: e[1], sx: e[0], sy: e[1], tx: e[0], ty: e[1], flash: hitFlash, seen: snapStamp };
       } else {
-        nextVisE[eid] = { x: prev.x, y: prev.y, sx: prev.x, sy: prev.y, tx: e[0], ty: e[1], flash: hitFlash };
+        if (Math.hypot(e[0] - prev.x, e[1] - prev.y) > 120) {
+          prev.x = prev.sx = prev.tx = e[0];
+          prev.y = prev.sy = prev.ty = e[1];
+        } else {
+          prev.sx = prev.x; prev.sy = prev.y;
+          prev.tx = e[0]; prev.ty = e[1];
+        }
+        prev.flash = hitFlash;
+        prev.seen = snapStamp;
       }
     });
-    App.visE = nextVisE;
-    lastEHp = nextEHp;
+    for (var oldId in App.visE) {
+      if (App.visE[oldId].seen !== snapStamp) {
+        delete App.visE[oldId];
+        delete lastEHp[oldId];
+      }
+    }
 
     if (App.S && d.st === "play" && d.wv > App.S.wv) {
       UI.toast(d.wv === 50 ? "VAGUE FINALE 50 !" : ("Vague " + d.wv), d.wv % 5 === 0 ? "#d94e4e" : "#e5a93c");
       if (window.desktopAPI) {
         window.desktopAPI.updatePresence(
-          "En combat — Vague " + d.wv + " / 50",
-          "Escouade de " + d.p.length + " joueur" + (d.p.length > 1 ? "s" : "")
+          (App.isOffline ? "Solo Hors Ligne" : "En combat") + " — Vague " + d.wv + " / 50",
+          App.isOffline ? "Partie locale" : ("Escouade de " + d.p.length + " joueur" + (d.p.length > 1 ? "s" : ""))
         );
       }
     }
@@ -324,6 +463,12 @@
 
   var keys = {}, ptr = null, lastIn = "", idle = 0;
   var pickMap = { Digit1: 0, Numpad1: 0, "1": 0, "&": 0, Digit2: 1, Numpad2: 1, "2": 1, "é": 1, Digit3: 2, Numpad3: 2, "3": 2, '"': 2 };
+
+  function getKeyConfig() {
+    return (window.SoundFX && SoundFX.settings && SoundFX.settings.keys) || {
+      up: "z", down: "s", left: "q", right: "d", dash: " ", pause: "p", reroll: "r", tab: "Tab"
+    };
+  }
 
   function matchBind(e, bindVal) {
     if (!bindVal) return false;
@@ -338,7 +483,7 @@
     }
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
 
-    var cfg = SoundFX.settings.keys;
+    var cfg = getKeyConfig();
     if (e.key === "Enter" && App.S && App.S.st === "play") {
       var chatIn = document.getElementById("gameChatIn");
       if (chatIn) { e.preventDefault(); chatIn.focus(); return; }
@@ -362,7 +507,7 @@
   });
 
   document.addEventListener("keyup", function (e) {
-    var cfg = SoundFX.settings.keys;
+    var cfg = getKeyConfig();
     if (matchBind(e, cfg.tab) || e.key === "Tab") {
       e.preventDefault();
       App.tabHeld = false;
@@ -433,17 +578,32 @@
     UI.updateTabModal(App);
   });
 
-  function canvasPos(e) {
+  function canvasScreenPos(e) {
     var r = cv.getBoundingClientRect();
-    return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+    return {
+      x: (e.clientX - r.left) * W / r.width,
+      y: (e.clientY - r.top) * H / r.height
+    };
   }
-  cv.addEventListener("pointerdown", function (e) { if (e.pointerType !== "touch") ptr = canvasPos(e); });
-  window.addEventListener("pointermove", function (e) { if (ptr && e.pointerType !== "touch") ptr = canvasPos(e); });
-  window.addEventListener("pointerup", function () { ptr = null; });
+  cv.addEventListener("pointerdown", function (e) {
+    if (e.pointerType !== "touch" && e.button === 0) {
+      ptr = canvasScreenPos(e);
+    }
+  });
+  window.addEventListener("pointermove", function (e) {
+    if (ptr && e.pointerType !== "touch") {
+      ptr = canvasScreenPos(e);
+    }
+  });
+  window.addEventListener("pointerup", function (e) {
+    if (e.pointerType !== "touch") ptr = null;
+  });
+  window.addEventListener("pointercancel", function () { ptr = null; });
+  window.addEventListener("blur", function () { ptr = null; keys = {}; });
 
   setInterval(function () {
     if (!App.S) return;
-    var cfg = SoundFX.settings.keys;
+    var cfg = getKeyConfig();
     var dx = 0, dy = 0;
     if (keys.ArrowLeft || keys[cfg.left]) dx--;
     if (keys.ArrowRight || keys[cfg.right]) dx++;
@@ -453,13 +613,24 @@
     if (joyVec.x !== 0 || joyVec.y !== 0) {
       dx = joyVec.x;
       dy = joyVec.y;
-    } else {
+    } else if (dx === 0 && dy === 0) {
       var v = App.vis[App.S.me];
       if (ptr && v) {
-        var ex = ptr.x - v.x, ey = ptr.y - v.y, l = Math.hypot(ex, ey);
-        if (l > 10) { dx = ex / l; dy = ey / l; }
+        var cam = App.cam || { x: 0, y: 0 };
+        var worldX = ptr.x + cam.x;
+        var worldY = ptr.y + cam.y;
+        var ex = worldX - v.x;
+        var ey = worldY - v.y;
+        var l = Math.hypot(ex, ey);
+        if (l > 10) {
+          dx = ex / l;
+          dy = ey / l;
+        }
       }
     }
+
+    var mag = Math.hypot(dx, dy);
+    if (mag > 1) { dx /= mag; dy /= mag; }
 
     var k = dx.toFixed(2) + "," + dy.toFixed(2);
     if (k !== lastIn || ++idle > 10) { lastIn = k; idle = 0; App.send({ t: "in", x: dx, y: dy }); }
@@ -520,18 +691,22 @@
 
   var meUrl = API_BASE + "/api/auth/me?code=" + encodeURIComponent(savedRjCode) + "&rj=" + encodeURIComponent(savedRjKey);
   Promise.all([
-    fetch(API_BASE + "/api/data").then(function (r) { return r.json(); }),
-    fetch(meUrl, App.token ? { headers: { Authorization: "Bearer " + App.token } } : {}).then(function (r) { return r.ok ? r.json() : null; })
+    fetch(API_BASE + "/api/data").then(function (r) { return r.json(); }).catch(function () { return null; }),
+    fetch(meUrl, App.token ? { headers: { Authorization: "Bearer " + App.token } } : {}).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+    window.OfflineSolo ? OfflineSolo.ensureLoaded().catch(function () {}) : Promise.resolve()
   ]).then(function (res) {
     if (res[0]) {
       App.lb = res[0].leaderboard || App.lb;
       App.patchNotes = res[0].patchNotes || [];
       App.ency = res[0].encyclopedia || {};
+    } else if (window.OfflineSolo) {
+      App.ency = OfflineSolo.getFallbackEncyclopedia();
     }
     if (res[1]) {
       if (res[1].user) {
         App.user = res[1].user;
         App.friends = res[1].friends || [];
+        App.friendRequests = res[1].friendRequests || { incoming: [], outgoing: [] };
         App.selectedSkin = res[1].user.skin || 0;
       }
       if (res[1].activeGame) {
