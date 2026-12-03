@@ -6,7 +6,8 @@
     "start": "node server.js",
     "desktop": "electron .",
     "build:itch": "electron-builder --win zip",
-    "build:steam": "electron-builder --win dir"
+    "build:steam": "electron-builder --win dir",
+    "build:release": "electron-builder --win nsis"
   },
   "build": {
     "appId": "com.survivorsquad.game",
@@ -24,14 +25,27 @@
     ],
     "win": {
       "target": [
+        "nsis",
         "zip",
         "dir"
       ],
       "icon": "public/logo.png"
-    }
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": [
+      {
+        "provider": "nameisSeluj",
+        "owner": "Seluj",
+        "repo": "surviror-online"
+      }
+    ]
   },
   "dependencies": {
     "discord-rpc": "^4.0.1",
+    "electron-updater": "^6.8.12",
     "pg": "^8.23.1",
     "ws": "^8.23.1"
   },
