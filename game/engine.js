@@ -17,6 +17,21 @@ const {
 const TAU = Math.PI * 2;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
+function generateSecureRejoinKey() {
+  try {
+    const nodeCrypto = require("crypto");
+    if (nodeCrypto && typeof nodeCrypto.randomBytes === "function") {
+      return nodeCrypto.randomBytes(16).toString("hex");
+    }
+  } catch (e) {}
+  if (typeof globalThis !== "undefined" && globalThis.crypto && typeof globalThis.crypto.getRandomValues === "function") {
+    const arr = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(arr);
+    return Array.from(arr, b => b.toString(16).padStart(2, "0")).join("");
+  }
+  return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+
 // --- Grille spatiale (Spatial Hashing) ---
 class SpatialHash {
   constructor(cellSize = 96) {
@@ -185,7 +200,7 @@ function findFreeSkin(room, preferredSkin) {
 
 function createPlayer(ws, idx, info = {}) {
   const skin = Math.max(0, Math.min(CLASSES.length - 1, parseInt(info.skin, 10) || 0));
-  const rjKey = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+  const rjKey = generateSecureRejoinKey();
   return {
     ws,
     i: idx,

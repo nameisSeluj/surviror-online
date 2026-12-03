@@ -2,23 +2,24 @@ const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
 const DiscordRPC = require("discord-rpc");
 
-// Définit le port local avant de charger server.js
+// Définit le port et l'interface locale uniquement (127.0.0.1) avant de charger server.js
 const LOCAL_PORT = 41739;
 process.env.PORT = String(LOCAL_PORT);
+process.env.HOST = "127.0.0.1";
 
-// Démarre ton serveur existant (Express + Socket.IO)
+// Démarre le serveur local
 require("./server.js");
 
 let mainWindow;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-  width: 1280,
-  height: 720,
-  title: "Castle Unbound",
-  icon: path.join(__dirname, "public", "icon.png"),
-  backgroundColor: "#161310",
-  autoHideMenuBar: true,
+    width: 1280,
+    height: 720,
+    title: "Castle Unbound",
+    icon: path.join(__dirname, "public", "icon.png"),
+    backgroundColor: "#161310",
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,

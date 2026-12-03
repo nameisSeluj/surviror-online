@@ -24,9 +24,11 @@ const {
 const { offerUpgrades, rerollUpgrades, applyUpgrade } = require("./game/upgrades");
 
 const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || "0.0.0.0";
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "db.json");
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 jours
 
 // --- Cache mémoire synchronisé avec PostgreSQL (Railway) ou JSON local ---
 const db = {
@@ -35,8 +37,26 @@ const db = {
   friendRequests: [],  // { fromId, toId, createdAt }
   leaderboard: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }
 };
-const sessions = new Map();
+const sessions = new Map(); // token -> { userId, expiresAt }
+const authRateMap = new Map(); // ip -> { count, resetAt }
 let pgPool = null;
+
+function checkAuthRateLimit(req) {
+  const ip = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+  const now = Date.now();
+  let entry = authRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    entry = { count: 0, resetAt: now + 60000 };
+    authRateMap.set(ip, entry);
+  }
+  entry.count += 1;
+  if (authRateMap.size > 5000) {
+    for (const [k, v] of authRateMap.entries()) {
+      if (now > v.resetAt) authRateMap.delete(k);
+    }
+  }
+  return entry.count <= 8;
+}
 
 function createEmptyMastery() {
   const m = {};
@@ -401,16 +421,34 @@ function getAllLeaderboards() {
   return Object.assign({}, db.leaderboard, { ranked: getRankedLeaderboard() });
 }
 
-function hashPassword(pwd, salt = crypto.randomBytes(16).toString("hex")) {
-  const hash = crypto.scryptSync(String(pwd), salt, 64).toString("hex");
-  return `${salt}:${hash}`;
+function hashPasswordAsync(pwd, salt = crypto.randomBytes(16).toString("hex")) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(String(pwd), salt, 64, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(`${salt}:${derivedKey.toString("hex")}`);
+    });
+  });
 }
 
-function verifyPassword(pwd, stored) {
-  const [salt, key] = String(stored || "").split(":");
-  if (!salt || !key) return false;
-  const hash = crypto.scryptSync(String(pwd), salt, 64).toString("hex");
-  return crypto.timingSafeEqual(Buffer.from(key, "hex"), Buffer.from(hash, "hex"));
+function verifyPasswordAsync(pwd, stored) {
+  return new Promise(resolve => {
+    const [salt, key] = String(stored || "").split(":");
+    if (!salt || !key) return resolve(false);
+    crypto.scrypt(String(pwd), salt, 64, (err, derivedKey) => {
+      if (err) return resolve(false);
+      try {
+        resolve(crypto.timingSafeEqual(Buffer.from(key, "hex"), derivedKey));
+      } catch (e) {
+        resolve(false);
+      }
+    });
+  });
+}
+
+function createSession(userId) {
+  const token = crypto.randomBytes(24).toString("hex");
+  sessions.set(token, { userId, expiresAt: Date.now() + SESSION_TTL_MS });
+  return token;
 }
 
 function publicUser(u) {
@@ -441,9 +479,13 @@ function getUserFromReq(req) {
 
 function getUserFromToken(token) {
   if (!token) return null;
-  const uid = sessions.get(token);
-  if (!uid) return null;
-  return db.users.find(u => u.id === uid) || null;
+  const sess = sessions.get(token);
+  if (!sess) return null;
+  if (Date.now() > sess.expiresAt) {
+    sessions.delete(token);
+    return null;
+  }
+  return db.users.find(u => u.id === sess.userId) || null;
 }
 
 // --- Salles multijoueur & recherche de reconnexion ---
@@ -479,8 +521,13 @@ function findRoomStatusForUser(userId) {
       };
     }
   }
-  for (const uid of sessions.values()) {
-    if (uid === userId) return { online: true, roomCode: null, roomState: "home", canJoin: false };
+  const now = Date.now();
+  for (const [tok, sess] of sessions.entries()) {
+    if (now > sess.expiresAt) {
+      sessions.delete(tok);
+      continue;
+    }
+    if (sess.userId === userId) return { online: true, roomCode: null, roomState: "home", canJoin: false };
   }
   return { online: false, roomCode: null, roomState: "offline", canJoin: false };
 }
@@ -570,15 +617,21 @@ function sendJson(res, status, data) {
 }
 
 function readBody(req) {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     let raw = "";
+    let size = 0;
     req.on("data", chunk => {
+      size += chunk.length;
+      if (size > 16384) {
+        req.destroy();
+        return reject(new Error("PAYLOAD_TOO_LARGE"));
+      }
       raw += chunk;
-      if (raw.length > 16384) req.destroy();
     });
     req.on("end", () => {
       try { resolve(JSON.parse(raw || "{}")); } catch (e) { resolve({}); }
     });
+    req.on("error", reject);
   });
 }
 
@@ -591,172 +644,188 @@ const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const urlPath = urlObj.pathname;
 
-  if (urlPath === "/api/data" && req.method === "GET") {
-    return sendJson(res, 200, {
-      leaderboard: getAllLeaderboards(),
-      patchNotes: PATCH_NOTES,
-      encyclopedia: ENCYCLOPEDIA
-    });
-  }
-
-  if (urlPath === "/api/auth/register" && req.method === "POST") {
-    const body = await readBody(req);
-    const username = String(body.username || "").trim();
-    const password = String(body.password || "");
-    if (!/^[a-zA-Z0-9_-]{3,24}$/.test(username)) {
-      return sendJson(res, 400, { error: "Pseudo invalide (3-24 car. alphanumériques)." });
+  try {
+    if (urlPath === "/api/data" && req.method === "GET") {
+      return sendJson(res, 200, {
+        leaderboard: getAllLeaderboards(),
+        patchNotes: PATCH_NOTES,
+        encyclopedia: ENCYCLOPEDIA
+      });
     }
-    if (password.length < 4) {
-      return sendJson(res, 400, { error: "Mot de passe trop court (min. 4 car.)." });
+
+    if (urlPath === "/api/auth/register" && req.method === "POST") {
+      if (!checkAuthRateLimit(req)) {
+        return sendJson(res, 429, { error: "Trop de tentatives. Réessaie dans 1 minute." });
+      }
+      const body = await readBody(req);
+      const username = String(body.username || "").trim();
+      const password = String(body.password || "");
+      if (!/^[a-zA-Z0-9_-]{3,24}$/.test(username)) {
+        return sendJson(res, 400, { error: "Pseudo invalide (3-24 car. alphanumériques)." });
+      }
+      if (password.length < 8) {
+        return sendJson(res, 400, { error: "Mot de passe trop court (min. 8 car.)." });
+      }
+      if (db.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+        return sendJson(res, 409, { error: "Ce pseudo est déjà utilisé." });
+      }
+      const skin = Math.max(0, Math.min(CLASSES.length - 1, parseInt(body.skin, 10) || 0));
+      const hashed = await hashPasswordAsync(password);
+      const user = await createUserRecord(username, hashed, skin);
+      const token = createSession(user.id);
+      return sendJson(res, 200, {
+        token,
+        user: publicUser(user),
+        friends: buildFriendsList(user.id),
+        friendRequests: buildFriendRequests(user.id),
+        activeGame: findActiveSessionForUser(user.id, null, null)
+      });
     }
-    if (db.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
-      return sendJson(res, 409, { error: "Ce pseudo est déjà utilisé." });
+
+    if (urlPath === "/api/auth/login" && req.method === "POST") {
+      if (!checkAuthRateLimit(req)) {
+        return sendJson(res, 429, { error: "Trop de tentatives. Réessaie dans 1 minute." });
+      }
+      const body = await readBody(req);
+      const username = String(body.username || "").trim();
+      const password = String(body.password || "");
+      const user = db.users.find(u => u.username.toLowerCase() === username.toLowerCase());
+      const valid = user ? await verifyPasswordAsync(password, user.passwordHash) : false;
+      if (!user || !valid) {
+        return sendJson(res, 401, { error: "Pseudo ou mot de passe incorrect." });
+      }
+      if (body.skin !== undefined) {
+        user.skin = Math.max(0, Math.min(CLASSES.length - 1, parseInt(body.skin, 10) || 0));
+        await persistUser(user);
+      }
+      const token = createSession(user.id);
+      return sendJson(res, 200, {
+        token,
+        user: publicUser(user),
+        friends: buildFriendsList(user.id),
+        friendRequests: buildFriendRequests(user.id),
+        activeGame: findActiveSessionForUser(user.id, null, null)
+      });
     }
-    const skin = Math.max(0, Math.min(CLASSES.length - 1, parseInt(body.skin, 10) || 0));
-    const user = await createUserRecord(username, hashPassword(password), skin);
-    const token = crypto.randomBytes(24).toString("hex");
-    sessions.set(token, user.id);
-    return sendJson(res, 200, {
-      token,
-      user: publicUser(user),
-      friends: buildFriendsList(user.id),
-      friendRequests: buildFriendRequests(user.id),
-      activeGame: findActiveSessionForUser(user.id, null, null)
-    });
-  }
 
-  if (urlPath === "/api/auth/login" && req.method === "POST") {
-    const body = await readBody(req);
-    const username = String(body.username || "").trim();
-    const password = String(body.password || "");
-    const user = db.users.find(u => u.username.toLowerCase() === username.toLowerCase());
-    if (!user || !verifyPassword(password, user.passwordHash)) {
-      return sendJson(res, 401, { error: "Pseudo ou mot de passe incorrect." });
+    if (urlPath === "/api/auth/me" && req.method === "GET") {
+      const user = getUserFromReq(req);
+      const codeHint = (urlObj.searchParams.get("code") || "").toUpperCase();
+      const rjHint = urlObj.searchParams.get("rj") || "";
+      const activeGame = findActiveSessionForUser(user ? user.id : null, codeHint, rjHint);
+      if (!user) {
+        return sendJson(res, 200, { user: null, friends: [], activeGame });
+      }
+      return sendJson(res, 200, {
+        user: publicUser(user),
+        friends: buildFriendsList(user.id),
+        friendRequests: buildFriendRequests(user.id),
+        activeGame
+      });
     }
-    if (body.skin !== undefined) {
-      user.skin = Math.max(0, Math.min(CLASSES.length - 1, parseInt(body.skin, 10) || 0));
-      await persistUser(user);
+
+    if (urlPath === "/api/friends" && req.method === "GET") {
+      const user = getUserFromReq(req);
+      if (!user) return sendJson(res, 401, { error: "Connexion requise." });
+      return sendJson(res, 200, {
+        friends: buildFriendsList(user.id),
+        friendRequests: buildFriendRequests(user.id)
+      });
     }
-    const token = crypto.randomBytes(24).toString("hex");
-    sessions.set(token, user.id);
-    return sendJson(res, 200, {
-      token,
-      user: publicUser(user),
-      friends: buildFriendsList(user.id),
-      friendRequests: buildFriendRequests(user.id),
-      activeGame: findActiveSessionForUser(user.id, null, null)
-    });
-  }
 
-  if (urlPath === "/api/auth/me" && req.method === "GET") {
-    const user = getUserFromReq(req);
-    const codeHint = (urlObj.searchParams.get("code") || "").toUpperCase();
-    const rjHint = urlObj.searchParams.get("rj") || "";
-    const activeGame = findActiveSessionForUser(user ? user.id : null, codeHint, rjHint);
-    if (!user) {
-      return sendJson(res, 200, { user: null, friends: [], activeGame });
-    }
-    return sendJson(res, 200, {
-      user: publicUser(user),
-      friends: buildFriendsList(user.id),
-      friendRequests: buildFriendRequests(user.id),
-      activeGame
-    });
-  }
+    if (urlPath === "/api/friends/add" && req.method === "POST") {
+      const user = getUserFromReq(req);
+      if (!user) return sendJson(res, 401, { error: "Connexion requise." });
+      const body = await readBody(req);
+      const targetName = String(body.username || "").trim();
+      const target = db.users.find(u => u.username.toLowerCase() === targetName.toLowerCase());
 
-  if (urlPath === "/api/friends" && req.method === "GET") {
-    const user = getUserFromReq(req);
-    if (!user) return sendJson(res, 401, { error: "Connexion requise." });
-    return sendJson(res, 200, {
-      friends: buildFriendsList(user.id),
-      friendRequests: buildFriendRequests(user.id)
-    });
-  }
+      if (!target) return sendJson(res, 404, { error: "Joueur introuvable." });
+      if (target.id === user.id) return sendJson(res, 400, { error: "Tu ne peux pas t'ajouter toi-même." });
 
-  if (urlPath === "/api/friends/add" && req.method === "POST") {
-    const user = getUserFromReq(req);
-    if (!user) return sendJson(res, 401, { error: "Connexion requise." });
-    const body = await readBody(req);
-    const targetName = String(body.username || "").trim();
-    const target = db.users.find(u => u.username.toLowerCase() === targetName.toLowerCase());
+      const alreadyFriend = db.friendships.some(f => f.userId === user.id && f.friendId === target.id);
+      if (alreadyFriend) return sendJson(res, 400, { error: "Ce joueur est déjà dans ta liste d'amis." });
 
-    if (!target) return sendJson(res, 404, { error: "Joueur introuvable." });
-    if (target.id === user.id) return sendJson(res, 400, { error: "Tu ne peux pas t'ajouter toi-même." });
+      // Si la cible t'avait déjà envoyé une demande, on valide directement l'amitié
+      const reverseReq = db.friendRequests.some(r => r.fromId === target.id && r.toId === user.id);
+      if (reverseReq) {
+        await deleteFriendRequestRecord(target.id, user.id);
+        await addFriendshipRecord(user.id, target.id);
+        pushSocialSyncToUser(target.id);
+        return sendJson(res, 200, {
+          friends: buildFriendsList(user.id),
+          friendRequests: buildFriendRequests(user.id),
+          info: `${target.username} t'avait déjà invité : vous êtes maintenant amis !`
+        });
+      }
 
-    const alreadyFriend = db.friendships.some(f => f.userId === user.id && f.friendId === target.id);
-    if (alreadyFriend) return sendJson(res, 400, { error: "Ce joueur est déjà dans ta liste d'amis." });
+      const alreadySent = db.friendRequests.some(r => r.fromId === user.id && r.toId === target.id);
+      if (alreadySent) return sendJson(res, 400, { error: "Demande d'ami déjà envoyée à ce joueur." });
 
-    // Si la cible t'avait déjà envoyé une demande, on valide directement l'amitié
-    const reverseReq = db.friendRequests.some(r => r.fromId === target.id && r.toId === user.id);
-    if (reverseReq) {
-      await deleteFriendRequestRecord(target.id, user.id);
-      await addFriendshipRecord(user.id, target.id);
+      await sendFriendRequestRecord(user.id, target.id);
       pushSocialSyncToUser(target.id);
       return sendJson(res, 200, {
         friends: buildFriendsList(user.id),
         friendRequests: buildFriendRequests(user.id),
-        info: `${target.username} t'avait déjà invité : vous êtes maintenant amis !`
+        info: `Demande d'ami envoyée à ${target.username}.`
       });
     }
 
-    const alreadySent = db.friendRequests.some(r => r.fromId === user.id && r.toId === target.id);
-    if (alreadySent) return sendJson(res, 400, { error: "Demande d'ami déjà envoyée à ce joueur." });
+    if (urlPath === "/api/friends/accept" && req.method === "POST") {
+      const user = getUserFromReq(req);
+      if (!user) return sendJson(res, 401, { error: "Connexion requise." });
+      const body = await readBody(req);
+      const fromId = parseInt(body.fromId, 10);
+      const exists = db.friendRequests.some(r => r.fromId === fromId && r.toId === user.id);
+      if (!exists) return sendJson(res, 404, { error: "Demande introuvable ou expirée." });
 
-    await sendFriendRequestRecord(user.id, target.id);
-    pushSocialSyncToUser(target.id);
-    return sendJson(res, 200, {
-      friends: buildFriendsList(user.id),
-      friendRequests: buildFriendRequests(user.id),
-      info: `Demande d'ami envoyée à ${target.username}.`
-    });
-  }
-
-  if (urlPath === "/api/friends/accept" && req.method === "POST") {
-    const user = getUserFromReq(req);
-    if (!user) return sendJson(res, 401, { error: "Connexion requise." });
-    const body = await readBody(req);
-    const fromId = parseInt(body.fromId, 10);
-    const exists = db.friendRequests.some(r => r.fromId === fromId && r.toId === user.id);
-    if (!exists) return sendJson(res, 404, { error: "Demande introuvable ou expirée." });
-
-    await deleteFriendRequestRecord(fromId, user.id);
-    await addFriendshipRecord(user.id, fromId);
-    pushSocialSyncToUser(fromId);
-    return sendJson(res, 200, {
-      friends: buildFriendsList(user.id),
-      friendRequests: buildFriendRequests(user.id)
-    });
-  }
-
-  if (urlPath === "/api/friends/decline" && req.method === "POST") {
-    const user = getUserFromReq(req);
-    if (!user) return sendJson(res, 401, { error: "Connexion requise." });
-    const body = await readBody(req);
-    const otherId = parseInt(body.userId, 10);
-    if (otherId) {
-      await deleteFriendRequestRecord(otherId, user.id);
-      await deleteFriendRequestRecord(user.id, otherId);
-      pushSocialSyncToUser(otherId);
+      await deleteFriendRequestRecord(fromId, user.id);
+      await addFriendshipRecord(user.id, fromId);
+      pushSocialSyncToUser(fromId);
+      return sendJson(res, 200, {
+        friends: buildFriendsList(user.id),
+        friendRequests: buildFriendRequests(user.id)
+      });
     }
-    return sendJson(res, 200, {
-      friends: buildFriendsList(user.id),
-      friendRequests: buildFriendRequests(user.id)
-    });
-  }
 
-  if (urlPath === "/api/friends/remove" && req.method === "POST") {
-    const user = getUserFromReq(req);
-    if (!user) return sendJson(res, 401, { error: "Connexion requise." });
-    const body = await readBody(req);
-    const friendId = parseInt(body.friendId, 10);
-    if (friendId) {
-      await removeFriendshipRecord(user.id, friendId);
-      pushSocialSyncToUser(friendId);
+    if (urlPath === "/api/friends/decline" && req.method === "POST") {
+      const user = getUserFromReq(req);
+      if (!user) return sendJson(res, 401, { error: "Connexion requise." });
+      const body = await readBody(req);
+      const otherId = parseInt(body.userId, 10);
+      if (otherId) {
+        await deleteFriendRequestRecord(otherId, user.id);
+        await deleteFriendRequestRecord(user.id, otherId);
+        pushSocialSyncToUser(otherId);
+      }
+      return sendJson(res, 200, {
+        friends: buildFriendsList(user.id),
+        friendRequests: buildFriendRequests(user.id)
+      });
     }
-    return sendJson(res, 200, {
-      friends: buildFriendsList(user.id),
-      friendRequests: buildFriendRequests(user.id)
-    });
+
+    if (urlPath === "/api/friends/remove" && req.method === "POST") {
+      const user = getUserFromReq(req);
+      if (!user) return sendJson(res, 401, { error: "Connexion requise." });
+      const body = await readBody(req);
+      const friendId = parseInt(body.friendId, 10);
+      if (friendId) {
+        await removeFriendshipRecord(user.id, friendId);
+        pushSocialSyncToUser(friendId);
+      }
+      return sendJson(res, 200, {
+        friends: buildFriendsList(user.id),
+        friendRequests: buildFriendRequests(user.id)
+      });
+    }
+  } catch (err) {
+    if (err && err.message === "PAYLOAD_TOO_LARGE") {
+      if (!res.headersSent) return sendJson(res, 413, { error: "Requête trop volumineuse." });
+      return;
+    }
+    console.error("Erreur HTTP API :", err);
+    if (!res.headersSent) return sendJson(res, 500, { error: "Erreur interne du serveur." });
+    return;
   }
 
   // Exposition lecture seule des modules du moteur pour le mode Solo Hors Ligne
@@ -779,9 +848,9 @@ const server = http.createServer(async (req, res) => {
 
   // Fichiers statiques dans public/
   const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
-  let filePath = path.normalize(path.join(PUBLIC_DIR, relPath));
+  const filePath = path.normalize(path.join(PUBLIC_DIR, relPath));
 
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  if (filePath !== PUBLIC_DIR && !filePath.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403);
     return res.end("Forbidden");
   }
@@ -835,7 +904,7 @@ function makeCode() {
   let code = "";
   do {
     code = "";
-    for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    for (let i = 0; i < 4; i++) code += chars[crypto.randomInt(0, chars.length)];
   } while (rooms.has(code));
   return code;
 }
@@ -1092,7 +1161,7 @@ wss.on("connection", ws => {
       curRoom.st = "play";
       resetRoom(curRoom);
       buildSnapshot(curRoom, getAllLeaderboards());
-    } else if (msg.t === "pause" && curRoom.st === "play") {
+    } else if (msg.t === "pause" && curRoom.st === "play" && curPlayer.i === 0) {
       curRoom.paused = !curRoom.paused;
       curRoom.pausedBy = curRoom.paused ? curPlayer.i : -1;
       buildSnapshot(curRoom, getAllLeaderboards());
@@ -1210,7 +1279,7 @@ process.on("uncaughtException", err => console.error("Erreur non interceptée :"
 process.on("unhandledRejection", err => console.error("Promesse rejetée :", err));
 
 initDatabase().then(() => {
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(`Castle Unbound v1.9.0 actif sur le port ${PORT}`);
+  server.listen(PORT, HOST, () => {
+    console.log(`Castle Unbound v1.9.0 actif sur ${HOST}:${PORT}`);
   });
 });
