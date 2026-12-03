@@ -3,7 +3,7 @@
   var ctx = cv.getContext("2d");
   var W = 800, H = 560;
 
-  var USE_TEST_SERVER = true;
+  var USE_TEST_SERVER = false;
   var RAILWAY_HTTP = USE_TEST_SERVER
     ? "https://surviror-online-test.up.railway.app"
     : "https://surviror-online-production.up.railway.app";
